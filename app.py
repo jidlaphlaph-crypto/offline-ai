@@ -935,6 +935,7 @@ with st.sidebar:
     )
     iq_map = {"Swift (95)": 95, "Sharp (120)": 120, "Deep Mind (140+)": 140}
     iq_val = iq_map[iq_choice]
+    voice_enabled = st.toggle("🔊 VOICE SPEAK (OFFLINE TTS)", value=False)
 
     st.divider()
     st.markdown("### CORE MIND FEED")
@@ -1010,6 +1011,59 @@ with st.sidebar:
         st.caption("No saved history yet.")
 
 
+import re
+
+SAFE_PS_PREFIXES = (
+    "get-process", "get-service", "get-childitem", "get-psdrive",
+    "get-netipaddress", "get-computerinfo", "get-date", "get-content",
+    "ollama list", "ollama ps", "git status", "git log", "dir ", "ls ",
+    "systeminfo", "whoami", "hostname", "ipconfig"
+)
+
+BLOCKED_PS_PATTERNS = (
+    "remove-item", "del ", "erase ", "rd ", "rmdir", "format-",
+    "stop-computer", "restart-computer", "reg delete", "bcdedit",
+    "cipher", "diskpart", "takeown", "icacls"
+)
+
+def classify_ps_command(cmd: str) -> str:
+    clean = cmd.strip().lower()
+    if any(bad in clean for bad in BLOCKED_PS_PATTERNS):
+        return "blocked"
+    if any(clean.startswith(ok) for ok in SAFE_PS_PREFIXES):
+        return "safe"
+    return "confirm"
+
+def execute_powershell(cmd: str) -> str:
+    try:
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", cmd],
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        out = (res.stdout or "").strip()
+        err = (res.stderr or "").strip()
+        combined = out if out else err
+        return combined[:3500] if combined else "(Command completed with no text output.)"
+    except Exception as exc:
+        return f"PowerShell error: {exc}"
+
+def speak_text_offline(text: str) -> None:
+    clean = re.sub(r"```[\s\S]*?```", "Code block ready on screen.", text)
+    clean = re.sub(r"\[PS_RUN:.*?\]", "", clean)
+    clean = re.sub(r"[*#`>_]", "", clean).strip()[:450]
+    if not clean:
+        return
+    safe_speech = clean.replace("'", "''")
+    ps_say = (
+        "Add-Type -AssemblyName System.Speech; "
+        "\$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "\$s.Rate = 1; "
+        f"\$s.Speak('{safe_speech}')"
+    )
+    subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_say])
+
 def stream_ollama(payload: list[dict[str, str]], iq_level: int) -> Iterator[str]:
     ensure_ollama_running()
     use_thinking = False
@@ -1049,6 +1103,24 @@ if "messages" not in st.session_state:
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
+
+if st.session_state.get("pending_ps_cmd"):
+    pending_cmd = st.session_state.pending_ps_cmd
+    with st.container():
+        st.warning(f"PowerShell Action Requested: `{pending_cmd}`")
+        pcol1, pcol2 = st.columns(2)
+        with pcol1:
+            if st.button("▶ APPROVE & RUN", key="approve_ps_btn", use_container_width=True):
+                out = execute_powershell(pending_cmd)
+                msg = f"Executed `{pending_cmd}`:\n```text\n{out}\n```"
+                st.session_state.messages.append({"role": "assistant", "content": msg})
+                save_chat_message("assistant", msg)
+                st.session_state.pending_ps_cmd = None
+                st.rerun()
+        with pcol2:
+            if st.button("✕ CANCEL", key="cancel_ps_btn", use_container_width=True):
+                st.session_state.pending_ps_cmd = None
+                st.rerun()
 
 chat_submission = st.chat_input(
     f"Talk to {AI_NAME}... (Cheat codes: /turbo, /godmode, /normal)",
@@ -1103,7 +1175,7 @@ if chat_submission:
         f"{persona_block}\n\n"
         f"ENVIRONMENT & VISUAL STATE:\n{video_status}\n\n"
         f"CORE MIND (YOUR UNIFIED LIVED MEMORY):\n{core_mem_block}\n\n"
-        f"REFERENCE KNOWLEDGE VAULT:\n{vault_block}\n\nINTELLIGENCE & ENGINEERING DIRECTIVE:\n- Reason step-by-step through edge cases, concurrency, and failure modes before writing code.\n- Never leave placeholders, TODOs, or truncated functions.\n- For databases/APIs, always enforce thread safety, atomic transactions, and proper indexing."
+        f"REFERENCE KNOWLEDGE VAULT:\n{vault_block}\n\nINTELLIGENCE & ENGINEERING DIRECTIVE:\n- Reason step-by-step through edge cases, concurrency, and failure modes before writing code.\n- Never leave placeholders, TODOs, or truncated functions.\n- For databases/APIs, always enforce thread safety, atomic transactions, and proper indexing.\n\nPOWERSHELL CO-PILOT CAPABILITY:\n- You are connected to a guarded PowerShell bridge on the user's Windows laptop.\n- Communicate warmly, naturally, and concisely like a real human co-pilot.\n- When the user asks you to check laptop stats, files, running apps, disk/network, Git status, or perform a Windows task, include ONE tag on its own line: [PS_RUN: <powershell_command>]\n- Never output destructive commands."
     )
     chat_payload = [
         {"role": "system", "content": system_context}
@@ -1126,6 +1198,36 @@ if chat_submission:
 
     st.session_state.messages.append({"role": "assistant", "content": full_reply})
     save_chat_message("assistant", full_reply)
+
+    ps_match = re.search(r"\[PS_RUN:\s*(.+?)\]", full_reply)
+    if ps_match:
+        ps_cmd = ps_match.group(1).strip()
+        tier = classify_ps_command(ps_cmd)
+        if tier == "blocked":
+            st.error(f"Blocked unsafe command: `{ps_cmd}`")
+        elif tier == "safe":
+            ps_out = execute_powershell(ps_cmd)
+            followup_payload = chat_payload + [
+                {"role": "assistant", "content": full_reply},
+                {"role": "user", "content": f"PowerShell output for `{ps_cmd}`:\n```\n{ps_out}\n```\nSummarize this naturally for me like a human assistant."},
+            ]
+            with st.chat_message("assistant"):
+                p2 = st.empty()
+                human_summary = ""
+                for token in stream_ollama(followup_payload, iq_level=effective_iq):
+                    human_summary += token
+                    p2.markdown(human_summary + "▌")
+                p2.markdown(human_summary)
+            st.session_state.messages.append({"role": "assistant", "content": human_summary})
+            save_chat_message("assistant", human_summary)
+            if voice_enabled:
+                speak_text_offline(human_summary)
+        else:
+            st.session_state.pending_ps_cmd = ps_cmd
+            if voice_enabled:
+                speak_text_offline(full_reply)
+    elif voice_enabled:
+        speak_text_offline(full_reply)
     if st.session_state.cheat_mode != "turbo":
         threading.Thread(
             target=human_memory_consolidation,
