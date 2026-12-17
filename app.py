@@ -1026,9 +1026,13 @@ BLOCKED_PS_PATTERNS = (
     "cipher", "diskpart", "takeown", "icacls"
 )
 
+PROTECTED_PROCESSES = ("python", "streamlit", "ollama", "llama-server", "explorer", "svchost", "csrss", "wininit")
+
 def classify_ps_command(cmd: str) -> str:
     clean = cmd.strip().lower()
     if any(bad in clean for bad in BLOCKED_PS_PATTERNS):
+        return "blocked"
+    if ("stop-process" in clean or "taskkill" in clean) and any(proc in clean for proc in PROTECTED_PROCESSES):
         return "blocked"
     if any(clean.startswith(ok) for ok in SAFE_PS_PREFIXES):
         return "safe"
@@ -1075,7 +1079,7 @@ def gather_live_laptop_context(user_prompt: str) -> str:
         temp_cmd = (
             "$t = Get-CimInstance -Namespace root/WMI -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue; "
             "if ($t) { $t | Select-Object InstanceName, @{Name='Temp_C';Expression={[math]::Round(($_.CurrentTemperature - 2732)/10, 1)}} | Format-Table -AutoSize | Out-String } "
-            "else { $c = Get-Counter '\Thermal Zone Information(*)\Temperature' -ErrorAction SilentlyContinue; "
+            "else { $c = Get-Counter '\\Thermal Zone Information(*)\\Temperature' -ErrorAction SilentlyContinue; "
             "if ($c) { $c.CounterSamples | Select-Object InstanceName, @{Name='Temp_C';Expression={[math]::Round($_.CookedValue - 273.15, 1)}} | Format-Table -AutoSize | Out-String } "
             "else { 'ACPI thermal sensor blocked by Windows/BIOS unless launched as Administrator (or hardware vendor locks sensor).' } }"
         )
@@ -1142,7 +1146,7 @@ if st.session_state.get("pending_ps_cmd"):
         with pcol1:
             if st.button("▶ APPROVE & RUN", key="approve_ps_btn", use_container_width=True):
                 out = execute_powershell(pending_cmd)
-                msg = f"Executed `{pending_cmd}`:\n```text\n{out}\n```"
+                msg = f"Done (`{pending_cmd}`):\n```text\n{out}\n```"
                 st.session_state.messages.append({"role": "assistant", "content": msg})
                 save_chat_message("assistant", msg)
                 st.session_state.pending_ps_cmd = None
@@ -1227,8 +1231,11 @@ if chat_submission:
             full_reply = f"Connection error: {exc}"
             placeholder.error(full_reply)
 
-    st.session_state.messages.append({"role": "assistant", "content": full_reply})
-    save_chat_message("assistant", full_reply)
+    clean_saved_reply = re.sub(r"\[PS_RUN:\s*.+?\]", "", full_reply).strip()
+    if not clean_saved_reply:
+        clean_saved_reply = "On it — checking that for you now."
+    st.session_state.messages.append({"role": "assistant", "content": clean_saved_reply})
+    save_chat_message("assistant", clean_saved_reply)
 
     ps_match = re.search(r"\[PS_RUN:\s*(.+?)\]", full_reply)
     if ps_match:
