@@ -723,10 +723,61 @@ st.markdown(
         box-shadow: 0 10px 35px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
     }}
 
-    [data-testid="stChatMessageAvatarUser"], [data-testid="stChatMessageAvatarAssistant"] {{
-        background: rgba(255, 255, 255, 0.1) !important;
-        border: 1px solid rgba(255, 255, 255, 0.28) !important;
+    /* Modern Gemini/ChatGPT-style Chat Layout */
+    [data-testid="stChatMessage"] {{
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0.55rem 0.2rem !important;
+        max-width: 820px !important;
+        margin: 0 auto !important;
+    }}
+
+    /* User message: sleek right-aligned frosted glass pill */
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {{
+        flex-direction: row-reverse !important;
+        text-align: right !important;
+    }}
+
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) [data-testid="stChatMessageContent"] {{
+        background: rgba(255, 255, 255, 0.10) !important;
+        backdrop-filter: blur(22px) saturate(160%) !important;
+        border: 1px solid rgba(255, 255, 255, 0.22) !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.38) !important;
+        border-radius: 22px 22px 6px 22px !important;
+        padding: 0.75rem 1.15rem !important;
+        display: inline-block !important;
+        max-width: 78% !important;
+        margin-left: auto !important;
+        text-align: left !important;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+    }}
+
+    /* Assistant message: clean, open editorial typography with glowing cyan core avatar */
+    [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) [data-testid="stChatMessageContent"] {{
+        background: rgba(12, 14, 18, 0.42) !important;
+        backdrop-filter: blur(14px) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-radius: 18px !important;
+        padding: 0.85rem 1.15rem !important;
+        line-height: 1.65 !important;
+        font-size: 0.97rem !important;
+    }}
+
+    [data-testid="stChatMessageAvatarAssistant"] {{
+        background: radial-gradient(circle at 30% 30%, rgba(56, 189, 248, 0.35), rgba(14, 165, 233, 0.08)) !important;
+        border: 1px solid rgba(56, 189, 248, 0.55) !important;
+        color: #38BDF8 !important;
+        border-radius: 50% !important;
+        font-weight: 700 !important;
+        box-shadow: 0 0 14px rgba(56, 189, 248, 0.25) !important;
+    }}
+
+    [data-testid="stChatMessageAvatarUser"] {{
+        background: rgba(255, 255, 255, 0.12) !important;
+        border: 1px solid rgba(255, 255, 255, 0.32) !important;
         color: #FFFFFF !important;
+        border-radius: 50% !important;
     }}
 
     textarea, input, [data-baseweb="select"] > div {{
@@ -930,7 +981,7 @@ if st.session_state.active_panel == "history":
         st.divider()
         for item in reversed(saved):
             who = "YOU" if item["role"] == "user" else AI_NAME.upper()
-            with st.chat_message(item["role"]):
+            with st.chat_message(item["role"], avatar="◈" if item["role"] == "assistant" else "✦"):
                 st.caption(who)
                 st.markdown(item["content"])
     else:
@@ -1251,7 +1302,7 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
+    with st.chat_message(msg["role"], avatar="◈" if msg["role"] == "assistant" else "✦"):
         st.markdown(msg["content"])
 
 if st.session_state.get("pending_ps_cmd"):
@@ -1333,7 +1384,7 @@ if chat_submission:
     persona_block = build_persona_directive(state, temporal_summary, effective_iq)
     st.session_state.messages.append({"role": "user", "content": prompt})
     save_chat_message("user", prompt)
-    with st.chat_message("user"):
+    with st.chat_message("user", avatar="✦"):
         st.markdown(prompt)
         if st.session_state.get("last_audio_bytes"):
             st.audio(st.session_state.pop("last_audio_bytes"))
@@ -1352,8 +1403,9 @@ if chat_submission:
     if img_b64_list:
         chat_payload[-1]["images"] = img_b64_list
 
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar="◈"):
         placeholder = st.empty()
+        placeholder.markdown("<span style='color:#38BDF8; font-family:JetBrains Mono,monospace; font-size:0.85rem;'>◈ Thinking...</span>", unsafe_allow_html=True)
         full_reply = ""
         try:
             for token in stream_ollama(chat_payload, iq_level=effective_iq):
@@ -1385,7 +1437,7 @@ if chat_submission:
                 {"role": "assistant", "content": full_reply},
                 {"role": "user", "content": f"PowerShell output for `{ps_cmd}`:\n```\n{ps_out}\n```\nSummarize this naturally for me like a human assistant."},
             ]
-            with st.chat_message("assistant"):
+            with st.chat_message("assistant", avatar="◈"):
                 p2 = st.empty()
                 human_summary = ""
                 for token in stream_ollama(followup_payload, iq_level=effective_iq):
