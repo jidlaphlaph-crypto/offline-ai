@@ -761,6 +761,52 @@ st.markdown(
         visibility: visible !important;
     }}
 
+    /* Floating Bottom-Right Hover-Expand Action Dock */
+    div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) {{
+        position: fixed !important;
+        bottom: 105px !important;
+        right: 26px !important;
+        z-index: 9999 !important;
+        width: auto !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: flex-end !important;
+        gap: 8px !important;
+        background: transparent !important;
+    }}
+
+    div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button {{
+        width: 44px !important;
+        min-width: 44px !important;
+        height: 44px !important;
+        padding: 0 14px !important;
+        border-radius: 999px !important;
+        overflow: hidden !important;
+        white-space: nowrap !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        background: rgba(15, 15, 18, 0.72) !important;
+        backdrop-filter: blur(22px) saturate(180%) !important;
+        border: 1px solid rgba(255, 255, 255, 0.28) !important;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.75) !important;
+        transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, border-color 0.2s ease !important;
+    }}
+
+    div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button:hover {{
+        width: 168px !important;
+        background: rgba(255, 255, 255, 0.18) !important;
+        border-color: rgba(255, 255, 255, 0.65) !important;
+    }}
+
+    div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button p {{
+        font-family: 'JetBrains Mono', Consolas, monospace !important;
+        font-size: 0.85rem !important;
+        font-weight: 600 !important;
+        letter-spacing: 0.04em !important;
+        margin: 0 !important;
+    }}
+
     hr {{
         border-color: rgba(255, 255, 255, 0.1) !important;
     }}
@@ -772,30 +818,29 @@ st.markdown(
 if "active_panel" not in st.session_state:
     st.session_state.active_panel = "chat"
 
-top_left, top_btn1, top_btn2, top_btn3 = st.columns([5.2, 1.5, 1.7, 1.6])
-with top_left:
-    st.markdown(f"<h1 style='margin-bottom: 0;'>{AI_NAME.upper()} // WORKSTATION</h1>", unsafe_allow_html=True)
-    st.markdown(
-        f"<p style='color: #A1A1AA; font-family: JetBrains Mono, monospace; font-size: 0.8rem; margin-bottom: 1.2rem;'>"
-        f"CORE MIND: SQLITE FTS5 // STATE: {state['mood'].upper()} // TRUST {state['trust_level']}%</p>",
-        unsafe_allow_html=True,
-    )
-with top_btn1:
-    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
-    if st.button("+ NEW CHAT", key="top_new_chat", use_container_width=True):
+if "cheat_mode" not in st.session_state:
+    st.session_state.cheat_mode = "normal"
+
+mode_badge = f" // MODE: {st.session_state.cheat_mode.upper()}" if st.session_state.cheat_mode != "normal" else ""
+st.markdown(f"<h1 style='margin-bottom: 0;'>{AI_NAME.upper()} // WORKSTATION</h1>", unsafe_allow_html=True)
+st.markdown(
+    f"<p style='color: #A1A1AA; font-family: JetBrains Mono, monospace; font-size: 0.8rem; margin-bottom: 1.4rem;'>"
+    f"CORE MIND: SQLITE FTS5 // STATE: {state['mood'].upper()} // TRUST {state['trust_level']}%{mode_badge}</p>",
+    unsafe_allow_html=True,
+)
+
+with st.container():
+    st.markdown('<div class="dock-marker"></div>', unsafe_allow_html=True)
+    if st.button("＋   NEW CHAT", key="dock_new_chat"):
         st.session_state.messages = []
         st.session_state.active_panel = "chat"
         st.rerun()
-with top_btn2:
-    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
-    hist_label = "BACK TO CHAT" if st.session_state.active_panel == "history" else "HISTORY"
-    if st.button(hist_label, key="top_hist_btn", use_container_width=True):
+    hist_txt = "←   BACK TO CHAT" if st.session_state.active_panel == "history" else "◷   HISTORY"
+    if st.button(hist_txt, key="dock_hist_btn"):
         st.session_state.active_panel = "chat" if st.session_state.active_panel == "history" else "history"
         st.rerun()
-with top_btn3:
-    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
-    mem_label = "BACK TO CHAT" if st.session_state.active_panel == "studio" else "MEMORY / DOCS"
-    if st.button(mem_label, key="top_mem_btn", use_container_width=True):
+    mem_txt = "←   BACK TO CHAT" if st.session_state.active_panel == "studio" else "◈   CORE MEMORY"
+    if st.button(mem_txt, key="dock_mem_btn"):
         st.session_state.active_panel = "chat" if st.session_state.active_panel == "studio" else "studio"
         st.rerun()
 
@@ -828,27 +873,24 @@ if st.session_state.active_panel == "history":
 
 if st.session_state.active_panel == "studio":
     st.markdown("### CORE MIND & KNOWLEDGE VAULT")
-    scol1, scol2 = st.columns(2)
-    with scol1:
-        st.markdown("#### Inject Permanent Memory")
-        m_text = st.text_area("Memory note:", placeholder="e.g., Building TicketHub AFCON 2027 app.", height=90, key="main_mem_txt")
+    m_text = st.text_area("Inject Permanent Memory:", placeholder="e.g., Building TicketHub AFCON 2027 app.", height=90, key="main_mem_txt")
+    c1, c2 = st.columns(2)
+    with c1:
         m_cat = st.selectbox("Category", ["identity", "fact", "visual", "decision"], key="main_mem_cat")
+    with c2:
         if st.button("SAVE TO CORE MIND", key="main_mem_save", use_container_width=True):
             if m_text.strip():
                 add_core_memory(m_cat, m_text, pinned=1)
                 st.toast("Saved to Core Mind.")
                 st.rerun()
-    with scol2:
-        st.markdown("#### Upload Reference Docs")
-        u_files = st.file_uploader("PDF / MD / TXT", type=["pdf", "md", "txt"], accept_multiple_files=True, key="main_vault_up")
-        if u_files:
-            for uf in u_files:
-                (DOCS_DIR / uf.name).write_bytes(uf.getbuffer())
-            st.toast(ingest_vault_docs())
-        if st.button("RE-INDEX KNOWLEDGE VAULT", key="main_vault_idx", use_container_width=True):
-            st.toast(ingest_vault_docs())
+    if st.session_state.cheat_mode == "godmode":
+        st.divider()
+        st.markdown("#### CHEAT CONSOLE // RAW SQLITE QUERY")
+        raw_sql = st.text_input("SQL Query on core_mind.db:", value="SELECT * FROM core_memory LIMIT 10;")
+        if st.button("EXECUTE SQL"):
+            with sqlite3.connect(str(CORE_DB)) as db:
+                st.write(db.execute(raw_sql).fetchall())
     st.stop()
-
 with st.sidebar:
     st.markdown(f"### {AI_NAME.upper()} TELEMETRY")
     st.markdown(
@@ -985,9 +1027,49 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-if prompt := st.chat_input(f"Talk to {AI_NAME}..."):
+chat_submission = st.chat_input(
+    f"Talk to {AI_NAME}... (Cheat codes: /turbo, /godmode, /normal)",
+    accept_file="multiple",
+    file_type=["pdf", "md", "txt", "png", "jpg", "jpeg", "webp"],
+)
+
+if chat_submission:
+    prompt = chat_submission.text.strip() if hasattr(chat_submission, "text") else str(chat_submission).strip()
+    attached_files = getattr(chat_submission, "files", []) or []
+
+    img_b64_list = []
+    if attached_files:
+        import base64
+        indexed_names = []
+        for f in attached_files:
+            ext = Path(f.name).suffix.lower()
+            if ext in [".pdf", ".md", ".txt"]:
+                DOCS_DIR.mkdir(parents=True, exist_ok=True)
+                (DOCS_DIR / f.name).write_bytes(f.getvalue())
+                indexed_names.append(f.name)
+            elif ext in [".png", ".jpg", ".jpeg", ".webp"]:
+                img_b64_list.append(base64.b64encode(f.getvalue()).decode("utf-8"))
+                indexed_names.append(f.name)
+        if any(Path(n).suffix.lower() in [".pdf", ".md", ".txt"] for n in indexed_names):
+            ingest_vault_docs()
+        st.toast(f"Attached & processed: {', '.join(indexed_names)}")
+        if not prompt:
+            prompt = f"Analyze the attached file(s): {', '.join(indexed_names)}"
+
+    if prompt.lower() in ["/turbo", "/godmode", "/normal", "iddqd"]:
+        chosen = "godmode" if prompt.lower() in ["/godmode", "iddqd"] else prompt.lower().lstrip("/")
+        st.session_state.cheat_mode = chosen
+        if chosen == "godmode":
+            state["trust_level"] = 100
+            state["energy"] = 100
+            state["motivation"] = 100
+            save_state(state)
+        st.toast(f"CHEAT CODE ACTIVATED: {chosen.upper()}")
+        st.rerun()
+
     state = update_state_from_prompt(state, prompt)
-    persona_block = build_persona_directive(state, temporal_summary, iq_val)
+    effective_iq = 160 if st.session_state.cheat_mode == "godmode" else (90 if st.session_state.cheat_mode == "turbo" else iq_val)
+    persona_block = build_persona_directive(state, temporal_summary, effective_iq)
     st.session_state.messages.append({"role": "user", "content": prompt})
     save_chat_message("user", prompt)
     with st.chat_message("user"):
@@ -1004,11 +1086,14 @@ if prompt := st.chat_input(f"Talk to {AI_NAME}..."):
         {"role": "system", "content": system_context}
     ] + st.session_state.messages[-8:]
 
+    if img_b64_list:
+        chat_payload[-1]["images"] = img_b64_list
+
     with st.chat_message("assistant"):
         placeholder = st.empty()
         full_reply = ""
         try:
-            for token in stream_ollama(chat_payload, iq_level=iq_val):
+            for token in stream_ollama(chat_payload, iq_level=effective_iq):
                 full_reply += token
                 placeholder.markdown(full_reply + "▌")
             placeholder.markdown(full_reply)
@@ -1018,11 +1103,10 @@ if prompt := st.chat_input(f"Talk to {AI_NAME}..."):
 
     st.session_state.messages.append({"role": "assistant", "content": full_reply})
     save_chat_message("assistant", full_reply)
-    threading.Thread(
-        target=human_memory_consolidation,
-        args=(prompt, full_reply, dict(state)),
-        daemon=True,
-    ).start()
+    if st.session_state.cheat_mode != "turbo":
+        threading.Thread(
+            target=human_memory_consolidation,
+            args=(prompt, full_reply, dict(state)),
+            daemon=True,
+        ).start()
     st.rerun()
-
-
