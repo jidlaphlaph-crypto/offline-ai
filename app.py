@@ -752,6 +752,15 @@ st.markdown(
         font-family: 'JetBrains Mono', Consolas, monospace !important;
     }}
 
+    [data-testid="collapsedControl"], [data-testid="stSidebarCollapseButton"] button {{
+        color: #FFFFFF !important;
+        background: rgba(255, 255, 255, 0.14) !important;
+        border: 1px solid rgba(255, 255, 255, 0.35) !important;
+        border-radius: 10px !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+    }}
+
     hr {{
         border-color: rgba(255, 255, 255, 0.1) !important;
     }}
@@ -760,12 +769,85 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.markdown(f"<h1 style='margin-bottom: 0;'>{AI_NAME.upper()} // WORKSTATION</h1>", unsafe_allow_html=True)
-st.markdown(
-    f"<p style='color: #A1A1AA; font-family: JetBrains Mono, monospace; font-size: 0.8rem; margin-bottom: 2rem;'>"
-    f"CORE MIND: SQLITE FTS5 // STATE: {state['mood'].upper()} // TRUST {state['trust_level']}%</p>",
-    unsafe_allow_html=True,
-)
+if "active_panel" not in st.session_state:
+    st.session_state.active_panel = "chat"
+
+top_left, top_btn1, top_btn2, top_btn3 = st.columns([5.2, 1.5, 1.7, 1.6])
+with top_left:
+    st.markdown(f"<h1 style='margin-bottom: 0;'>{AI_NAME.upper()} // WORKSTATION</h1>", unsafe_allow_html=True)
+    st.markdown(
+        f"<p style='color: #A1A1AA; font-family: JetBrains Mono, monospace; font-size: 0.8rem; margin-bottom: 1.2rem;'>"
+        f"CORE MIND: SQLITE FTS5 // STATE: {state['mood'].upper()} // TRUST {state['trust_level']}%</p>",
+        unsafe_allow_html=True,
+    )
+with top_btn1:
+    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
+    if st.button("+ NEW CHAT", key="top_new_chat", use_container_width=True):
+        st.session_state.messages = []
+        st.session_state.active_panel = "chat"
+        st.rerun()
+with top_btn2:
+    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
+    hist_label = "BACK TO CHAT" if st.session_state.active_panel == "history" else "HISTORY"
+    if st.button(hist_label, key="top_hist_btn", use_container_width=True):
+        st.session_state.active_panel = "chat" if st.session_state.active_panel == "history" else "history"
+        st.rerun()
+with top_btn3:
+    st.markdown("<div style='height: 14px;'></div>", unsafe_allow_html=True)
+    mem_label = "BACK TO CHAT" if st.session_state.active_panel == "studio" else "MEMORY / DOCS"
+    if st.button(mem_label, key="top_mem_btn", use_container_width=True):
+        st.session_state.active_panel = "chat" if st.session_state.active_panel == "studio" else "studio"
+        st.rerun()
+
+if st.session_state.active_panel == "history":
+    st.markdown("### SAVED CHAT HISTORY")
+    saved = load_chat_history(limit=60)
+    if saved:
+        hcol1, hcol2 = st.columns(2)
+        with hcol1:
+            if st.button("LOAD ALL INTO CURRENT CHAT", key="main_load_hist", use_container_width=True):
+                st.session_state.messages = saved
+                st.session_state.active_panel = "chat"
+                st.rerun()
+        with hcol2:
+            if st.button("CLEAR ALL SAVED HISTORY", key="main_wipe_hist", use_container_width=True):
+                with sqlite3.connect(str(CORE_DB)) as db:
+                    db.execute("DELETE FROM chat_history")
+                    db.commit()
+                st.session_state.messages = []
+                st.rerun()
+        st.divider()
+        for item in reversed(saved):
+            who = "YOU" if item["role"] == "user" else AI_NAME.upper()
+            with st.chat_message(item["role"]):
+                st.caption(who)
+                st.markdown(item["content"])
+    else:
+        st.info("No saved chat history yet. Start a conversation below!")
+    st.stop()
+
+if st.session_state.active_panel == "studio":
+    st.markdown("### CORE MIND & KNOWLEDGE VAULT")
+    scol1, scol2 = st.columns(2)
+    with scol1:
+        st.markdown("#### Inject Permanent Memory")
+        m_text = st.text_area("Memory note:", placeholder="e.g., Building TicketHub AFCON 2027 app.", height=90, key="main_mem_txt")
+        m_cat = st.selectbox("Category", ["identity", "fact", "visual", "decision"], key="main_mem_cat")
+        if st.button("SAVE TO CORE MIND", key="main_mem_save", use_container_width=True):
+            if m_text.strip():
+                add_core_memory(m_cat, m_text, pinned=1)
+                st.toast("Saved to Core Mind.")
+                st.rerun()
+    with scol2:
+        st.markdown("#### Upload Reference Docs")
+        u_files = st.file_uploader("PDF / MD / TXT", type=["pdf", "md", "txt"], accept_multiple_files=True, key="main_vault_up")
+        if u_files:
+            for uf in u_files:
+                (DOCS_DIR / uf.name).write_bytes(uf.getbuffer())
+            st.toast(ingest_vault_docs())
+        if st.button("RE-INDEX KNOWLEDGE VAULT", key="main_vault_idx", use_container_width=True):
+            st.toast(ingest_vault_docs())
+    st.stop()
 
 with st.sidebar:
     st.markdown(f"### {AI_NAME.upper()} TELEMETRY")
@@ -942,4 +1024,5 @@ if prompt := st.chat_input(f"Talk to {AI_NAME}..."):
         daemon=True,
     ).start()
     st.rerun()
+
 
