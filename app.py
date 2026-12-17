@@ -720,25 +720,16 @@ st.markdown(
     }}
 
     [data-testid="stChatInput"] {{
-        max-width: 780px !important;
+        max-width: 820px !important;
         margin: 0 auto 1.2rem auto !important;
-        background: rgba(18, 18, 22, 0.82) !important;
+        background: rgba(18, 18, 22, 0.78) !important;
         backdrop-filter: blur(28px) saturate(160%) !important;
         -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
         border: 1px solid rgba(255, 255, 255, 0.22) !important;
-        border-top: 1px solid rgba(255, 255, 255, 0.42) !important;
-        border-radius: 26px !important;
-        padding: 0.45rem 0.85rem !important;
-        box-shadow: 0 16px 45px rgba(0, 0, 0, 0.88), inset 0 1px 1px rgba(255, 255, 255, 0.24) !important;
-        align-items: flex-end !important;
-    }}
-
-    [data-testid="stChatInput"] textarea {{
-        max-height: 200px !important;
-        overflow-y: auto !important;
-        line-height: 1.45 !important;
-        padding-top: 6px !important;
-        padding-bottom: 6px !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.45) !important;
+        border-radius: 28px !important;
+        padding: 0.25rem 0.6rem !important;
+        box-shadow: 0 16px 45px rgba(0, 0, 0, 0.85), inset 0 1px 1px rgba(255, 255, 255, 0.28) !important;
     }}
 
     [data-testid="stChatInput"] > div,
@@ -817,10 +808,24 @@ st.markdown(
 
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button p {{
         font-family: 'JetBrains Mono', Consolas, monospace !important;
-        font-size: 0.85rem !important;
+        font-size: 0px !important;
         font-weight: 600 !important;
         letter-spacing: 0.04em !important;
         margin: 0 !important;
+        line-height: 1 !important;
+        transition: font-size 0.2s ease !important;
+    }}
+
+    div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button p::first-letter {{
+        font-size: 1.05rem !important;
+    }}
+
+    div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button:hover p {{
+        font-size: 0.82rem !important;
+    }}
+
+    div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button:hover p::first-letter {{
+        font-size: 0.95rem !important;
     }}
 
     hr {{
@@ -847,15 +852,15 @@ st.markdown(
 
 with st.container():
     st.markdown('<div class="dock-marker"></div>', unsafe_allow_html=True)
-    if st.button("＋      NEW CHAT", key="dock_new_chat"):
+    if st.button("＋  NEW CHAT", key="dock_new_chat"):
         st.session_state.messages = []
         st.session_state.active_panel = "chat"
         st.rerun()
-    hist_txt = "←      BACK TO CHAT" if st.session_state.active_panel == "history" else "◷      HISTORY"
+    hist_txt = "←  BACK TO CHAT" if st.session_state.active_panel == "history" else "◷  HISTORY"
     if st.button(hist_txt, key="dock_hist_btn"):
         st.session_state.active_panel = "chat" if st.session_state.active_panel == "history" else "history"
         st.rerun()
-    mem_txt = "←      BACK TO CHAT" if st.session_state.active_panel == "studio" else "◈      CORE MEMORY"
+    mem_txt = "←  BACK TO CHAT" if st.session_state.active_panel == "studio" else "◈  CORE MEMORY"
     if st.button(mem_txt, key="dock_mem_btn"):
         st.session_state.active_panel = "chat" if st.session_state.active_panel == "studio" else "studio"
         st.rerun()
@@ -1126,4 +1131,5 @@ if chat_submission:
             daemon=True,
         ).start()
     st.rerun()
+
 
