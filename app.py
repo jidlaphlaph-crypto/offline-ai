@@ -981,7 +981,7 @@ if st.session_state.active_panel == "history":
         st.divider()
         for item in reversed(saved):
             who = "YOU" if item["role"] == "user" else AI_NAME.upper()
-            with st.chat_message(item["role"], avatar="◈" if item["role"] == "assistant" else "✦"):
+            with st.chat_message(item["role"], avatar=r"C:\ai\offline_ai.ico" if item["role"] == "assistant" else "💠"):
                 st.caption(who)
                 st.markdown(item["content"])
     else:
@@ -1302,7 +1302,7 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 for msg in st.session_state.messages:
-    with st.chat_message(msg["role"], avatar="◈" if msg["role"] == "assistant" else "✦"):
+    with st.chat_message(msg["role"], avatar=r"C:\ai\offline_ai.ico" if msg["role"] == "assistant" else "💠"):
         st.markdown(msg["content"])
 
 if st.session_state.get("pending_ps_cmd"):
@@ -1384,7 +1384,7 @@ if chat_submission:
     persona_block = build_persona_directive(state, temporal_summary, effective_iq)
     st.session_state.messages.append({"role": "user", "content": prompt})
     save_chat_message("user", prompt)
-    with st.chat_message("user", avatar="✦"):
+    with st.chat_message("user", avatar="💠"):
         st.markdown(prompt)
         if st.session_state.get("last_audio_bytes"):
             st.audio(st.session_state.pop("last_audio_bytes"))
@@ -1403,7 +1403,7 @@ if chat_submission:
     if img_b64_list:
         chat_payload[-1]["images"] = img_b64_list
 
-    with st.chat_message("assistant", avatar="◈"):
+    with st.chat_message("assistant", avatar=r"C:\ai\offline_ai.ico"):
         placeholder = st.empty()
         placeholder.markdown("<span style='color:#38BDF8; font-family:JetBrains Mono,monospace; font-size:0.85rem;'>◈ Thinking...</span>", unsafe_allow_html=True)
         full_reply = ""
@@ -1437,7 +1437,7 @@ if chat_submission:
                 {"role": "assistant", "content": full_reply},
                 {"role": "user", "content": f"PowerShell output for `{ps_cmd}`:\n```\n{ps_out}\n```\nSummarize this naturally for me like a human assistant."},
             ]
-            with st.chat_message("assistant", avatar="◈"):
+            with st.chat_message("assistant", avatar=r"C:\ai\offline_ai.ico"):
                 p2 = st.empty()
                 human_summary = ""
                 for token in stream_ollama(followup_payload, iq_level=effective_iq):
