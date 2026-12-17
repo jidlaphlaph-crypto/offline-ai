@@ -1064,6 +1064,28 @@ def speak_text_offline(text: str) -> None:
     )
     subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_say])
 
+def gather_live_laptop_context(user_prompt: str) -> str:
+    q = user_prompt.lower()
+    sensors = []
+    if any(k in q for k in ["ram", "memory", "slow", "lag", "process", "task manager", "cpu", "apps running"]):
+        sensors.append(("TOP_PROCESSES_BY_RAM", "Get-Process | Sort-Object WS -Descending | Select-Object -First 7 Name, @{Name='RAM_MB';Expression={[math]::Round($_.WS/1MB,1)}}, CPU | Format-Table -AutoSize | Out-String"))
+    if any(k in q for k in ["disk", "storage", "space", "drive", "c drive"]):
+        sensors.append(("DISK_SPACE", "Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{Name='Used_GB';Expression={[math]::Round($_.Used/1GB,1)}}, @{Name='Free_GB';Expression={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize | Out-String"))
+    if any(k in q for k in ["battery", "charge", "power"]):
+        sensors.append(("BATTERY", "Get-CimInstance Win32_Battery | Select-Object EstimatedChargeRemaining, BatteryStatus | Format-Table -AutoSize | Out-String"))
+    if any(k in q for k in ["ip", "wifi", "wi-fi", "network", "internet"]):
+        sensors.append(("NETWORK", "Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.InterfaceAlias -notlike '*Loopback*'} | Select-Object InterfaceAlias, IPAddress | Format-Table -AutoSize | Out-String"))
+    if any(k in q for k in ["git", "repo", "commit", "branch"]):
+        sensors.append(("GIT_STATUS", "git -C C:\ai status -s; git -C C:\ai log -n 3 --oneline"))
+
+    if not sensors:
+        return ""
+    blocks = []
+    for label, cmd in sensors:
+        blocks.append(f"[{label}]
+{execute_powershell(cmd)}")
+    return "\n\nLIVE LAPTOP TELEMETRY (REAL-TIME POWERSHELL SENSOR DATA):\n" + "\n".join(blocks)
+
 def stream_ollama(payload: list[dict[str, str]], iq_level: int) -> Iterator[str]:
     ensure_ollama_running()
     use_thinking = False
@@ -1175,7 +1197,7 @@ if chat_submission:
         f"{persona_block}\n\n"
         f"ENVIRONMENT & VISUAL STATE:\n{video_status}\n\n"
         f"CORE MIND (YOUR UNIFIED LIVED MEMORY):\n{core_mem_block}\n\n"
-        f"REFERENCE KNOWLEDGE VAULT:\n{vault_block}\n\nINTELLIGENCE & ENGINEERING DIRECTIVE:\n- Reason step-by-step through edge cases, concurrency, and failure modes before writing code.\n- Never leave placeholders, TODOs, or truncated functions.\n- For databases/APIs, always enforce thread safety, atomic transactions, and proper indexing.\n\nPOWERSHELL CO-PILOT CAPABILITY:\n- You are connected to a guarded PowerShell bridge on the user's Windows laptop.\n- Communicate warmly, naturally, and concisely like a real human co-pilot.\n- When the user asks you to check laptop stats, files, running apps, disk/network, Git status, or perform a Windows task, include ONE tag on its own line: [PS_RUN: <powershell_command>]\n- Never output destructive commands."
+        f"REFERENCE KNOWLEDGE VAULT:\n{vault_block}{gather_live_laptop_context(prompt)}\n\nINTELLIGENCE & ENGINEERING DIRECTIVE:\n- Reason step-by-step through edge cases, concurrency, and failure modes before writing code.\n- Never leave placeholders, TODOs, or truncated functions.\n- For databases/APIs, always enforce thread safety, atomic transactions, and proper indexing.\n\nPOWERSHELL CO-PILOT CAPABILITY:\n- You are connected to a guarded PowerShell bridge on the user's Windows laptop.\n- Communicate warmly, naturally, and concisely like a real human co-pilot.\n- When the user asks you to check laptop stats, files, running apps, disk/network, Git status, or perform a Windows task, include ONE tag on its own line: [PS_RUN: <powershell_command>]\n- Never output destructive commands."
     )
     chat_payload = [
         {"role": "system", "content": system_context}
