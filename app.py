@@ -606,7 +606,19 @@ st.markdown(
         height: 100vh;
         object-fit: cover;
         z-index: -2;
-        filter: contrast(108%) brightness(0.46);
+        filter: grayscale(100%) contrast(118%) brightness(0.40);
+    }}
+
+    .wp-card {{
+        background: rgba(255, 255, 255, 0.04);
+        backdrop-filter: blur(22px) saturate(150%);
+        -webkit-backdrop-filter: blur(22px) saturate(150%);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-top: 1px solid rgba(255, 255, 255, 0.32);
+        border-radius: 18px;
+        padding: 1.1rem 1.25rem;
+        margin-bottom: 1.2rem;
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
     }}
 
     #bg-null {{
@@ -926,35 +938,62 @@ if st.session_state.active_panel == "history":
     st.stop()
 
 if st.session_state.active_panel == "studio":
-    st.markdown("### WALLPAPER")
     wcfg = load_wallpaper_cfg()
     curr_mode = wcfg.get("mode", "null")
-    b1, b2, b3 = st.columns(3)
+    active_file = pathlib.Path(wcfg.get(curr_mode, "")).name if curr_mode in ("video", "picture") and wcfg.get(curr_mode) else "None"
+
+    st.markdown(
+        f"""
+        <div class="wp-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.4rem;">
+                <span style="font-family:'JetBrains Mono',monospace; font-size:0.85rem; letter-spacing:0.08em; color:#FFFFFF; font-weight:600;">
+                    ◈ AMBIENT WALLPAPER ENGINE
+                </span>
+                <span style="font-family:'JetBrains Mono',monospace; font-size:0.75rem; color:#38BDF8;">
+                    ACTIVE: {curr_mode.upper()} // {active_file}
+                </span>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    b1, b2, b3, b4 = st.columns([1, 1, 1, 1])
     with b1:
-        if st.button(f"{'● ' if curr_mode == 'video' else ''}🎬 VIDEO", key="wp_btn_vid", use_container_width=True):
+        if st.button(f"{'◉' if curr_mode == 'video' else '○'}  VIDEO", key="wp_btn_vid", use_container_width=True):
             wcfg["mode"] = "video"
             save_wallpaper_cfg(wcfg)
             st.rerun()
     with b2:
-        if st.button(f"{'● ' if curr_mode == 'picture' else ''}🖼️ PICTURE", key="wp_btn_pic", use_container_width=True):
+        if st.button(f"{'◉' if curr_mode == 'picture' else '○'}  PICTURE", key="wp_btn_pic", use_container_width=True):
             wcfg["mode"] = "picture"
             save_wallpaper_cfg(wcfg)
             st.rerun()
     with b3:
-        if st.button(f"{'● ' if curr_mode == 'null' else ''}⬛ NULL", key="wp_btn_null", use_container_width=True):
+        if st.button(f"{'◉' if curr_mode == 'null' else '○'}  NULL", key="wp_btn_null", use_container_width=True):
             wcfg["mode"] = "null"
             save_wallpaper_cfg(wcfg)
+            st.rerun()
+    with b4:
+        if st.button("↺  RESET DEFAULT", key="wp_btn_reset", use_container_width=True):
+            for old_f in pathlib.Path(r"C:\ai").glob("bg_custom_*"):
+                old_f.unlink(missing_ok=True)
+            default_vid = str(VIDEO_PATH) if VIDEO_PATH.is_file() else ""
+            save_wallpaper_cfg({"mode": "video" if default_vid else "null", "video": default_vid, "picture": ""})
+            st.session_state.pop("last_wp_sig", None)
+            encode_media_b64.clear()
+            st.toast("Reset to default wallpaper.")
             st.rerun()
 
     if curr_mode in ("video", "picture"):
         allowed = ["mp4", "webm"] if curr_mode == "video" else ["png", "jpg", "jpeg", "webp"]
         wp_upload = st.file_uploader(
-            f"Drop new {curr_mode} wallpaper",
+            f"Replace {curr_mode} file",
             type=allowed,
             key=f"wp_up_{curr_mode}",
             label_visibility="collapsed",
         )
-        wp_sig = f"{wp_upload.name}_{wp_upload.size}" if wp_upload is not None else None
+        wp_sig = f"{curr_mode}_{wp_upload.name}_{wp_upload.size}" if wp_upload is not None else None
         if wp_upload is not None and st.session_state.get("last_wp_sig") != wp_sig:
             st.session_state["last_wp_sig"] = wp_sig
             ext = pathlib.Path(wp_upload.name).suffix.lower()
@@ -966,7 +1005,7 @@ if st.session_state.active_panel == "studio":
             wcfg[curr_mode] = str(target_wp)
             save_wallpaper_cfg(wcfg)
             encode_media_b64.clear()
-            st.toast(f"{curr_mode.capitalize()} wallpaper updated!")
+            st.toast(f"Applied {curr_mode}: {wp_upload.name}")
             st.rerun()
 
     st.divider()
