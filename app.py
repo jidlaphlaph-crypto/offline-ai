@@ -1191,7 +1191,8 @@ if chat_submission:
             for token in stream_ollama(chat_payload, iq_level=effective_iq):
                 full_reply += token
                 placeholder.markdown(full_reply + "▌")
-            placeholder.markdown(full_reply)
+            clean_display = re.sub(r"\[PS_RUN:\s*.+?\]", "", full_reply).strip()
+            placeholder.markdown(clean_display if clean_display else "Checking your system...")
         except Exception as exc:
             full_reply = f"Connection error: {exc}"
             placeholder.error(full_reply)
