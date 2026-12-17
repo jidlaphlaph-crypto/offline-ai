@@ -1012,7 +1012,7 @@ with st.sidebar:
 
 def stream_ollama(payload: list[dict[str, str]], iq_level: int) -> Iterator[str]:
     ensure_ollama_running()
-    use_thinking = iq_level >= 120
+    use_thinking = False
     max_tokens = 600 if iq_level <= 95 else (2048 if iq_level <= 120 else 4096)
     req_body: dict[str, Any] = {
         "model": OLLAMA_MODEL,
@@ -1133,6 +1133,7 @@ if chat_submission:
             daemon=True,
         ).start()
     st.rerun()
+
 
 
 
