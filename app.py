@@ -526,12 +526,20 @@ def retrieve_core_mind(query: str) -> tuple[str, str]:
 WALLPAPER_CFG_PATH = pathlib.Path(r"C:\ai\wallpaper_config.json")
 
 def load_wallpaper_cfg() -> dict[str, str]:
+    default_vid = str(VIDEO_PATH) if VIDEO_PATH.is_file() else ""
+    cfg = {"mode": "video" if default_vid else "null", "video": default_vid, "picture": ""}
     if WALLPAPER_CFG_PATH.is_file():
         try:
-            return json.loads(WALLPAPER_CFG_PATH.read_text(encoding="utf-8"))
+            saved = json.loads(WALLPAPER_CFG_PATH.read_text(encoding="utf-8"))
+            cfg.update(saved)
+            if saved.get("path"):
+                if saved.get("mode") == "picture":
+                    cfg["picture"] = saved["path"]
+                elif saved.get("mode") == "video":
+                    cfg["video"] = saved["path"]
         except Exception:
             pass
-    return {"mode": "video" if VIDEO_PATH.is_file() else "null", "path": str(VIDEO_PATH) if VIDEO_PATH.is_file() else ""}
+    return cfg
 
 def save_wallpaper_cfg(cfg: dict[str, str]) -> None:
     WALLPAPER_CFG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
@@ -544,7 +552,8 @@ def encode_media_b64(path_str: str, mtime: float) -> str:
 def get_video_status_and_html() -> tuple[str, str]:
     cfg = load_wallpaper_cfg()
     mode = cfg.get("mode", "null")
-    media_path = pathlib.Path(cfg.get("path", "")) if cfg.get("path") else VIDEO_PATH
+    chosen_str = cfg.get("picture", "") if mode == "picture" else cfg.get("video", "")
+    media_path = pathlib.Path(chosen_str) if chosen_str else VIDEO_PATH
 
     if mode == "null":
         return "Wallpaper mode: Null (Pure Obsidian Dark).", '<div id="bg-null"></div><div id="bg-vignette"></div>'
@@ -917,37 +926,43 @@ if st.session_state.active_panel == "history":
     st.stop()
 
 if st.session_state.active_panel == "studio":
-    st.markdown("### WALLPAPER ENGINE // STUDIO")
+    st.markdown("### WALLPAPER")
     wcfg = load_wallpaper_cfg()
-    wcol1, wcol2 = st.columns([1.2, 2.0])
-    with wcol1:
-        mode_opts = ["video", "picture", "null"]
-        curr_idx = mode_opts.index(wcfg.get("mode", "video")) if wcfg.get("mode") in mode_opts else 2
-        chosen_mode = st.radio(
-            "Background Mode",
-            mode_opts,
-            index=curr_idx,
-            format_func=lambda m: {"video": "🎬 Video", "picture": "🖼️ Picture", "null": "⬛ Null (Pure Dark)"}[m],
-            key="wp_mode_radio",
-        )
-        if chosen_mode != wcfg.get("mode"):
-            wcfg["mode"] = chosen_mode
+    curr_mode = wcfg.get("mode", "null")
+    b1, b2, b3 = st.columns(3)
+    with b1:
+        if st.button(f"{'● ' if curr_mode == 'video' else ''}🎬 VIDEO", key="wp_btn_vid", use_container_width=True):
+            wcfg["mode"] = "video"
             save_wallpaper_cfg(wcfg)
             st.rerun()
-    with wcol2:
+    with b2:
+        if st.button(f"{'● ' if curr_mode == 'picture' else ''}🖼️ PICTURE", key="wp_btn_pic", use_container_width=True):
+            wcfg["mode"] = "picture"
+            save_wallpaper_cfg(wcfg)
+            st.rerun()
+    with b3:
+        if st.button(f"{'● ' if curr_mode == 'null' else ''}⬛ NULL", key="wp_btn_null", use_container_width=True):
+            wcfg["mode"] = "null"
+            save_wallpaper_cfg(wcfg)
+            st.rerun()
+
+    if curr_mode in ("video", "picture"):
+        allowed = ["mp4", "webm"] if curr_mode == "video" else ["png", "jpg", "jpeg", "webp"]
         wp_upload = st.file_uploader(
-            "Upload Custom Wallpaper (MP4 / WEBM / PNG / JPG / WEBP)",
-            type=["mp4", "webm", "png", "jpg", "jpeg", "webp"],
-            key="wp_file_up",
+            f"Drop new {curr_mode} wallpaper",
+            type=allowed,
+            key=f"wp_up_{curr_mode}",
+            label_visibility="collapsed",
         )
         if wp_upload is not None:
-            ext = Path(wp_upload.name).suffix.lower()
-            target_wp = Path(r"C:\ai") / f"bg_custom{ext}"
+            ext = pathlib.Path(wp_upload.name).suffix.lower()
+            target_wp = pathlib.Path(r"C:\ai") / f"bg_custom_{curr_mode}{ext}"
             target_wp.write_bytes(wp_upload.getvalue())
-            new_mode = "video" if ext in [".mp4", ".webm"] else "picture"
-            save_wallpaper_cfg({"mode": new_mode, "path": str(target_wp)})
-            st.toast(f"Wallpaper updated ({new_mode.upper()}): {wp_upload.name}")
+            wcfg[curr_mode] = str(target_wp)
+            save_wallpaper_cfg(wcfg)
+            st.toast(f"{curr_mode.capitalize()} wallpaper updated!")
             st.rerun()
+
     st.divider()
     st.markdown("### CORE MIND & KNOWLEDGE VAULT")
     m_text = st.text_area("Inject Permanent Memory:", placeholder="e.g., Building TicketHub AFCON 2027 app.", height=90, key="main_mem_txt")
@@ -1227,7 +1242,7 @@ if chat_submission:
         import base64
         indexed_names = []
         for f in attached_files:
-            ext = Path(f.name).suffix.lower()
+            ext = pathlib.Path(f.name).suffix.lower()
             if ext in [".pdf", ".md", ".txt"]:
                 DOCS_DIR.mkdir(parents=True, exist_ok=True)
                 (DOCS_DIR / f.name).write_bytes(f.getvalue())
@@ -1236,7 +1251,7 @@ if chat_submission:
                 img_b64_list.append(base64.b64encode(f.getvalue()).decode("utf-8"))
                 indexed_names.append(f.name)
             elif ext in [".mp3", ".wav", ".ogg", ".m4a"]:
-                audio_dir = Path(r"C:\ai\memory\audio")
+                audio_dir = pathlib.Path(r"C:\ai\memory\audio")
                 audio_dir.mkdir(parents=True, exist_ok=True)
                 saved_audio = audio_dir / f.name
                 saved_audio.write_bytes(f.getvalue())
@@ -1251,7 +1266,7 @@ if chat_submission:
                     except Exception:
                         pass
                 indexed_names.append(f"{f.name} (audio{dur_note})")
-        if any(Path(n).suffix.lower() in [".pdf", ".md", ".txt"] for n in indexed_names):
+        if any(pathlib.Path(n).suffix.lower() in [".pdf", ".md", ".txt"] for n in indexed_names):
             ingest_vault_docs()
         st.toast(f"Attached & processed: {', '.join(indexed_names)}")
         if not prompt:
