@@ -956,10 +956,14 @@ if st.session_state.active_panel == "studio":
         )
         if wp_upload is not None:
             ext = pathlib.Path(wp_upload.name).suffix.lower()
-            target_wp = pathlib.Path(r"C:\ai") / f"bg_custom_{curr_mode}{ext}"
+            ai_dir = pathlib.Path(r"C:\ai")
+            for old_f in ai_dir.glob(f"bg_custom_{curr_mode}.*"):
+                old_f.unlink(missing_ok=True)
+            target_wp = ai_dir / f"bg_custom_{curr_mode}{ext}"
             target_wp.write_bytes(wp_upload.getvalue())
             wcfg[curr_mode] = str(target_wp)
             save_wallpaper_cfg(wcfg)
+            encode_media_b64.clear()
             st.toast(f"{curr_mode.capitalize()} wallpaper updated!")
             st.rerun()
 
