@@ -523,44 +523,59 @@ def retrieve_core_mind(query: str) -> tuple[str, str]:
     return core_text, vault_text
 
 
+WALLPAPER_CFG_PATH = pathlib.Path(r"C:\ai\wallpaper_config.json")
+
+def load_wallpaper_cfg() -> dict[str, str]:
+    if WALLPAPER_CFG_PATH.is_file():
+        try:
+            return json.loads(WALLPAPER_CFG_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"mode": "video" if VIDEO_PATH.is_file() else "null", "path": str(VIDEO_PATH) if VIDEO_PATH.is_file() else ""}
+
+def save_wallpaper_cfg(cfg: dict[str, str]) -> None:
+    WALLPAPER_CFG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
 @st.cache_data(show_spinner=False)
-def encode_video_b64(path_str: str, mtime: float) -> str:
+def encode_media_b64(path_str: str, mtime: float) -> str:
     return base64.b64encode(pathlib.Path(path_str).read_bytes()).decode("ascii")
 
 
 def get_video_status_and_html() -> tuple[str, str]:
-    if not VIDEO_PATH.is_file():
-        return "No background video is active.", ""
+    cfg = load_wallpaper_cfg()
+    mode = cfg.get("mode", "null")
+    media_path = pathlib.Path(cfg.get("path", "")) if cfg.get("path") else VIDEO_PATH
 
-    stat = VIDEO_PATH.stat()
+    if mode == "null":
+        return "Wallpaper mode: Null (Pure Obsidian Dark).", '<div id="bg-null"></div><div id="bg-vignette"></div>'
+
+    if not media_path.is_file():
+        if VIDEO_PATH.is_file() and mode == "video":
+            media_path = VIDEO_PATH
+        else:
+            return f"Wallpaper mode ({mode}) active, no file selected yet.", '<div id="bg-null"></div><div id="bg-vignette"></div>'
+
+    stat = media_path.stat()
     size_mb = stat.st_size / (1024 * 1024)
-    modified = dt.datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
-
-    scene_note = ""
-    if VISUAL_NOTE_PATH.is_file():
-        scene_note = VISUAL_NOTE_PATH.read_text(
-            encoding="utf-8", errors="replace"
-        ).strip()
-
-    status = (
-        f"Background video active: {VIDEO_PATH.name} "
-        f"({size_mb:.1f} MB, modified {modified})."
-    )
-    if scene_note:
-        status += f" Scene description: {scene_note}"
-
     try:
-        encoded = encode_video_b64(str(VIDEO_PATH), stat.st_mtime)
+        encoded = encode_media_b64(str(media_path), stat.st_mtime)
     except OSError as exc:
-        return f"Video unreadable: {exc}", ""
+        return f"Wallpaper unreadable: {exc}", '<div id="bg-null"></div><div id="bg-vignette"></div>'
 
-    video_html = f"""
+    ext = media_path.suffix.lower()
+    if mode == "picture":
+        mime = "image/png" if ext == ".png" else ("image/webp" if ext == ".webp" else "image/jpeg")
+        html = f'<img src="data:{mime};base64,{encoded}" id="bg-image" /><div id="bg-vignette"></div>'
+        return f"Wallpaper Picture active: {media_path.name} ({size_mb:.1f} MB).", html
+
+    mime = "video/webm" if ext == ".webm" else "video/mp4"
+    html = f"""
     <video autoplay muted loop playsinline id="bg-video">
-      <source src="data:video/mp4;base64,{encoded}" type="video/mp4">
+      <source src="data:{mime};base64,{encoded}" type="{mime}">
     </video>
     <div id="bg-vignette"></div>
     """
-    return status, video_html
+    return f"Wallpaper Video active: {media_path.name} ({size_mb:.1f} MB).", html
 
 
 init_core_mind()
@@ -575,14 +590,23 @@ st.markdown(
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
-    #bg-video {{
+    #bg-video, #bg-image {{
         position: fixed;
         inset: 0;
         width: 100vw;
         height: 100vh;
         object-fit: cover;
         z-index: -2;
-        filter: grayscale(100%) contrast(115%) brightness(0.42);
+        filter: contrast(108%) brightness(0.46);
+    }}
+
+    #bg-null {{
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        background: radial-gradient(circle at 20% 20%, #11131a 0%, #07080b 65%, #030305 100%);
+        z-index: -2;
     }}
 
     #bg-vignette {{
@@ -893,6 +917,38 @@ if st.session_state.active_panel == "history":
     st.stop()
 
 if st.session_state.active_panel == "studio":
+    st.markdown("### WALLPAPER ENGINE // STUDIO")
+    wcfg = load_wallpaper_cfg()
+    wcol1, wcol2 = st.columns([1.2, 2.0])
+    with wcol1:
+        mode_opts = ["video", "picture", "null"]
+        curr_idx = mode_opts.index(wcfg.get("mode", "video")) if wcfg.get("mode") in mode_opts else 2
+        chosen_mode = st.radio(
+            "Background Mode",
+            mode_opts,
+            index=curr_idx,
+            format_func=lambda m: {"video": "🎬 Video", "picture": "🖼️ Picture", "null": "⬛ Null (Pure Dark)"}[m],
+            key="wp_mode_radio",
+        )
+        if chosen_mode != wcfg.get("mode"):
+            wcfg["mode"] = chosen_mode
+            save_wallpaper_cfg(wcfg)
+            st.rerun()
+    with wcol2:
+        wp_upload = st.file_uploader(
+            "Upload Custom Wallpaper (MP4 / WEBM / PNG / JPG / WEBP)",
+            type=["mp4", "webm", "png", "jpg", "jpeg", "webp"],
+            key="wp_file_up",
+        )
+        if wp_upload is not None:
+            ext = Path(wp_upload.name).suffix.lower()
+            target_wp = Path(r"C:\ai") / f"bg_custom{ext}"
+            target_wp.write_bytes(wp_upload.getvalue())
+            new_mode = "video" if ext in [".mp4", ".webm"] else "picture"
+            save_wallpaper_cfg({"mode": new_mode, "path": str(target_wp)})
+            st.toast(f"Wallpaper updated ({new_mode.upper()}): {wp_upload.name}")
+            st.rerun()
+    st.divider()
     st.markdown("### CORE MIND & KNOWLEDGE VAULT")
     m_text = st.text_area("Inject Permanent Memory:", placeholder="e.g., Building TicketHub AFCON 2027 app.", height=90, key="main_mem_txt")
     c1, c2 = st.columns(2)
@@ -1159,7 +1215,7 @@ if st.session_state.get("pending_ps_cmd"):
 chat_submission = st.chat_input(
     f"Talk to {AI_NAME}... (Cheat codes: /turbo, /godmode, /normal)",
     accept_file="multiple",
-    file_type=["pdf", "md", "txt", "png", "jpg", "jpeg", "webp"],
+    file_type=["pdf", "md", "txt", "png", "jpg", "jpeg", "webp", "mp3", "wav", "ogg", "m4a"],
 )
 
 if chat_submission:
@@ -1179,6 +1235,22 @@ if chat_submission:
             elif ext in [".png", ".jpg", ".jpeg", ".webp"]:
                 img_b64_list.append(base64.b64encode(f.getvalue()).decode("utf-8"))
                 indexed_names.append(f.name)
+            elif ext in [".mp3", ".wav", ".ogg", ".m4a"]:
+                audio_dir = Path(r"C:\ai\memory\audio")
+                audio_dir.mkdir(parents=True, exist_ok=True)
+                saved_audio = audio_dir / f.name
+                saved_audio.write_bytes(f.getvalue())
+                st.session_state["last_audio_bytes"] = f.getvalue()
+                dur_note = ""
+                if ext == ".wav":
+                    try:
+                        import wave
+                        with wave.open(str(saved_audio), "rb") as wf:
+                            dur_sec = wf.getnframes() / float(wf.getframerate() or 1)
+                            dur_note = f", {dur_sec:.1f}s WAV"
+                    except Exception:
+                        pass
+                indexed_names.append(f"{f.name} (audio{dur_note})")
         if any(Path(n).suffix.lower() in [".pdf", ".md", ".txt"] for n in indexed_names):
             ingest_vault_docs()
         st.toast(f"Attached & processed: {', '.join(indexed_names)}")
@@ -1203,6 +1275,8 @@ if chat_submission:
     save_chat_message("user", prompt)
     with st.chat_message("user"):
         st.markdown(prompt)
+        if st.session_state.get("last_audio_bytes"):
+            st.audio(st.session_state.pop("last_audio_bytes"))
 
     core_mem_block, vault_block = retrieve_core_mind(prompt)
     system_context = (
