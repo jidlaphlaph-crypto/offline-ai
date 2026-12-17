@@ -715,17 +715,30 @@ st.markdown(
         background-color: transparent !important;
     }}
 
+    .main .block-container {{
+        padding-bottom: 150px !important;
+    }}
+
     [data-testid="stChatInput"] {{
-        max-width: 820px !important;
+        max-width: 780px !important;
         margin: 0 auto 1.2rem auto !important;
-        background: rgba(255, 255, 255, 0.06) !important;
+        background: rgba(18, 18, 22, 0.82) !important;
         backdrop-filter: blur(28px) saturate(160%) !important;
         -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
         border: 1px solid rgba(255, 255, 255, 0.22) !important;
-        border-top: 1px solid rgba(255, 255, 255, 0.45) !important;
-        border-radius: 999px !important;
-        padding: 0.25rem 0.6rem !important;
-        box-shadow: 0 16px 45px rgba(0, 0, 0, 0.85), inset 0 1px 1px rgba(255, 255, 255, 0.28) !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.42) !important;
+        border-radius: 26px !important;
+        padding: 0.45rem 0.85rem !important;
+        box-shadow: 0 16px 45px rgba(0, 0, 0, 0.88), inset 0 1px 1px rgba(255, 255, 255, 0.24) !important;
+        align-items: flex-end !important;
+    }}
+
+    [data-testid="stChatInput"] textarea {{
+        max-height: 200px !important;
+        overflow-y: auto !important;
+        line-height: 1.45 !important;
+        padding-top: 6px !important;
+        padding-bottom: 6px !important;
     }}
 
     [data-testid="stChatInput"] > div,
@@ -778,23 +791,26 @@ st.markdown(
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button {{
         width: 44px !important;
         min-width: 44px !important;
+        max-width: 44px !important;
         height: 44px !important;
-        padding: 0 14px !important;
+        padding: 0 0 0 14px !important;
         border-radius: 999px !important;
         overflow: hidden !important;
         white-space: nowrap !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: flex-start !important;
-        background: rgba(15, 15, 18, 0.72) !important;
+        background: rgba(15, 15, 18, 0.78) !important;
         backdrop-filter: blur(22px) saturate(180%) !important;
         border: 1px solid rgba(255, 255, 255, 0.28) !important;
         box-shadow: 0 8px 28px rgba(0, 0, 0, 0.75) !important;
-        transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease, border-color 0.2s ease !important;
+        transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
     }}
 
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button:hover {{
-        width: 168px !important;
+        width: 175px !important;
+        max-width: 175px !important;
+        padding-right: 16px !important;
         background: rgba(255, 255, 255, 0.18) !important;
         border-color: rgba(255, 255, 255, 0.65) !important;
     }}
@@ -831,15 +847,15 @@ st.markdown(
 
 with st.container():
     st.markdown('<div class="dock-marker"></div>', unsafe_allow_html=True)
-    if st.button("＋   NEW CHAT", key="dock_new_chat"):
+    if st.button("＋      NEW CHAT", key="dock_new_chat"):
         st.session_state.messages = []
         st.session_state.active_panel = "chat"
         st.rerun()
-    hist_txt = "←   BACK TO CHAT" if st.session_state.active_panel == "history" else "◷   HISTORY"
+    hist_txt = "←      BACK TO CHAT" if st.session_state.active_panel == "history" else "◷      HISTORY"
     if st.button(hist_txt, key="dock_hist_btn"):
         st.session_state.active_panel = "chat" if st.session_state.active_panel == "history" else "history"
         st.rerun()
-    mem_txt = "←   BACK TO CHAT" if st.session_state.active_panel == "studio" else "◈   CORE MEMORY"
+    mem_txt = "←      BACK TO CHAT" if st.session_state.active_panel == "studio" else "◈      CORE MEMORY"
     if st.button(mem_txt, key="dock_mem_btn"):
         st.session_state.active_panel = "chat" if st.session_state.active_panel == "studio" else "studio"
         st.rerun()
@@ -1110,3 +1126,4 @@ if chat_submission:
             daemon=True,
         ).start()
     st.rerun()
+
