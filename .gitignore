@@ -1,0 +1,8 @@
+*.db
+*.bak
+__pycache__/
+.venv/
+venv/
+memory/
+docs/
+bg.mp4

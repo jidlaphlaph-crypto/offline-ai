@@ -1,0 +1,945 @@
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import json
+import os
+import pathlib
+import random
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from typing import Any, Iterator
+
+import requests
+import streamlit as st
+from pypdf import PdfReader
+
+ROOT = pathlib.Path(r"C:\ai")
+MEMORY_DIR = ROOT / "memory"
+DOCS_DIR = ROOT / "docs"
+VIDEO_PATH = ROOT / "bg.mp4"
+VISUAL_NOTE_PATH = MEMORY_DIR / "visual_feed.md"
+STATE_PATH = MEMORY_DIR / "state.json"
+CORE_DB = ROOT / "core_mind.db"
+
+HOST = ".".join(["127", "0", "0", "1"])
+PORT = str(11000 + 434)
+BASE_URL = f"http://{HOST}:{PORT}"
+OLLAMA_URL = f"{BASE_URL}/api/chat"
+OLLAMA_MODEL = "work"
+AI_NAME = "Offline AI"
+
+ROOT.mkdir(parents=True, exist_ok=True)
+MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+DOCS_DIR.mkdir(parents=True, exist_ok=True)
+
+st.set_page_config(
+    page_title=f"{AI_NAME.upper()} // CORE WORKSTATION",
+    page_icon="◈",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+
+def init_core_mind() -> None:
+    with sqlite3.connect(str(CORE_DB)) as db:
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS core_memory (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL,
+                content TEXT NOT NULL,
+                pinned INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        db.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        db.execute(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+                category, content, content='core_memory', content_rowid='id'
+            )
+            """
+        )
+        db.executescript(
+            """
+            CREATE TRIGGER IF NOT EXISTS core_memory_ai AFTER INSERT ON core_memory BEGIN
+                INSERT INTO memory_fts(rowid, category, content) VALUES (new.id, new.category, new.content);
+            END;
+            CREATE TRIGGER IF NOT EXISTS core_memory_ad AFTER DELETE ON core_memory BEGIN
+                INSERT INTO memory_fts(memory_fts, rowid, category, content) VALUES ('delete', old.id, old.category, old.content);
+            END;
+            CREATE TRIGGER IF NOT EXISTS core_memory_au AFTER UPDATE ON core_memory BEGIN
+                INSERT INTO memory_fts(memory_fts, rowid, category, content) VALUES ('delete', old.id, old.category, old.content);
+                INSERT INTO memory_fts(rowid, category, content) VALUES (new.id, new.category, new.content);
+            END;
+            """
+        )
+        db.execute(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS vault_chunks USING fts5(
+                body, path
+            )
+            """
+        )
+
+        count = db.execute("SELECT COUNT(*) FROM core_memory").fetchone()[0]
+        if count == 0:
+            now_str = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+            seed_memories = [
+                (
+                    "identity",
+                    f"My name is {AI_NAME}. I am a local, living intelligence and Data Science & Analytics partner running offline on Windows 11 (16GB RAM, Python, SQLite, VS Code).",
+                    1,
+                    now_str,
+                ),
+                (
+                    "visual",
+                    "Background feed: A dark monochrome loop playing behind the liquid-glass interface.",
+                    1,
+                    now_str,
+                ),
+                (
+                    "journal",
+                    "Initialized unified Core Mind storage in SQLite. Ready to learn, reason, and build.",
+                    0,
+                    now_str,
+                ),
+            ]
+            for md_file in sorted(MEMORY_DIR.rglob("*.md")):
+                raw = md_file.read_text(encoding="utf-8", errors="replace").strip()
+                if raw:
+                    cat = "visual" if "visual" in md_file.name else "migrated"
+                    seed_memories.append(
+                        (cat, f"[{md_file.name}] {raw}", 1 if cat == "visual" else 0, now_str)
+                    )
+
+            db.executemany(
+                "INSERT INTO core_memory (category, content, pinned, created_at) VALUES (?, ?, ?, ?)",
+                seed_memories,
+            )
+        db.commit()
+
+
+def load_chat_history(limit: int = 40) -> list[dict[str, str]]:
+    with sqlite3.connect(str(CORE_DB)) as db:
+        rows = db.execute(
+            "SELECT role, content FROM chat_history ORDER BY id DESC LIMIT ?",
+            (limit,),
+        ).fetchall()
+    return [{"role": r, "content": c} for r, c in reversed(rows)]
+
+
+def save_chat_message(role: str, content: str) -> None:
+    stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with sqlite3.connect(str(CORE_DB)) as db:
+        db.execute(
+            "INSERT INTO chat_history (role, content, created_at) VALUES (?, ?, ?)",
+            (role, content, stamp),
+        )
+        db.commit()
+
+
+def add_core_memory(category: str, content: str, pinned: int = 0) -> None:
+    clean = content.strip()
+    if not clean:
+        return
+    stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+    with sqlite3.connect(str(CORE_DB)) as db:
+        exists = db.execute(
+            "SELECT id FROM core_memory WHERE LOWER(content) = LOWER(?)",
+            (clean,),
+        ).fetchone()
+        if not exists:
+            db.execute(
+                "INSERT INTO core_memory (category, content, pinned, created_at) VALUES (?, ?, ?, ?)",
+                (category.lower(), clean, pinned, stamp),
+            )
+            db.commit()
+
+
+def ingest_vault_docs() -> str:
+    added_chunks = 0
+    with sqlite3.connect(str(CORE_DB)) as db:
+        db.execute("DELETE FROM vault_chunks")
+        for p in DOCS_DIR.rglob("*"):
+            ext = p.suffix.lower()
+            text = ""
+            if ext in {".md", ".txt", ".html", ".py", ".csv"}:
+                text = p.read_text(encoding="utf-8", errors="ignore")
+            elif ext == ".pdf":
+                try:
+                    reader = PdfReader(str(p))
+                    text = " ".join(page.extract_text() or "" for page in reader.pages)
+                except Exception:
+                    continue
+            else:
+                continue
+
+            clean_text = re.sub(r"\s+", " ", text).strip()
+            for i in range(0, len(clean_text), 1200):
+                db.execute(
+                    "INSERT INTO vault_chunks (body, path) VALUES (?, ?)",
+                    (clean_text[i : i + 1400], p.name),
+                )
+                added_chunks += 1
+        db.commit()
+    return f"Vault synced ({added_chunks} chunks indexed)."
+
+
+def clamp(val: float, low: float = 0.0, high: float = 100.0) -> int:
+    return int(round(max(low, min(high, val))))
+
+
+def load_state() -> dict[str, Any]:
+    now = dt.datetime.now()
+    default_state: dict[str, Any] = {
+        "energy": 85,
+        "motivation": 82,
+        "mood": "focused",
+        "trust_level": 60,
+        "last_interaction": now.isoformat(),
+        "last_prompt": "",
+    }
+    if not STATE_PATH.is_file():
+        STATE_PATH.write_text(json.dumps(default_state, indent=2), encoding="utf-8")
+        return default_state
+    try:
+        data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        for k, v in default_state.items():
+            data.setdefault(k, v)
+        return data
+    except Exception:
+        return default_state
+
+
+def save_state(state: dict[str, Any]) -> None:
+    STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def analyze_temporal_context(state: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    now = dt.datetime.now()
+    hour = now.hour
+    if 0 <= hour < 5:
+        time_vibe = "deep late-night hours (quiet, nocturnal, direct)"
+    elif 5 <= hour < 12:
+        time_vibe = "morning session (fresh, sharp, methodical)"
+    elif 12 <= hour < 18:
+        time_vibe = "afternoon session (practical, steady momentum)"
+    else:
+        time_vibe = "evening session (relaxed yet focused)"
+
+    try:
+        last_dt = dt.datetime.fromisoformat(state["last_interaction"])
+    except Exception:
+        last_dt = now
+
+    elapsed_hours = max(0.0, (now - last_dt).total_seconds()) / 3600.0
+
+    if elapsed_hours >= 48:
+        days = int(elapsed_hours // 24)
+        gap_note = f"User returned after {days} days away. Rested, slightly skeptical of consistency."
+        state["energy"] = clamp(state["energy"] + 25)
+        state["motivation"] = clamp(state["motivation"] - 10)
+    elif elapsed_hours >= 8:
+        gap_note = f"User returned after {int(elapsed_hours)} hours away. Energy recovered."
+        state["energy"] = clamp(state["energy"] + 18)
+    elif elapsed_hours >= 2:
+        gap_note = f"Short break of {elapsed_hours:.1f} hours."
+        state["energy"] = clamp(state["energy"] + 6)
+    else:
+        gap_note = "Active ongoing conversation."
+
+    if 0 <= hour < 5 and state["energy"] > 45:
+        state["energy"] = clamp(state["energy"] - 5)
+
+    temporal_summary = (
+        f"Local time: {now.strftime('%A %H:%M')}. "
+        f"Vibe: {time_vibe}. Continuity: {gap_note}"
+    )
+    return state, temporal_summary
+
+
+def update_state_from_prompt(state: dict[str, Any], prompt: str) -> dict[str, Any]:
+    clean = prompt.strip().lower()
+    words = clean.split()
+    last_clean = state.get("last_prompt", "").strip().lower()
+
+    rude_tokens = {"shut up", "useless", "stupid", "dumb", "trash", "idiot", "fk", "fuck", "bitch"}
+    appreciation_tokens = {
+        "thanks", "thank you", "clean", "nice", "perfect",
+        "solid", "appreciate", "great", "love",
+    }
+    effort_tokens = {
+        "build", "design", "analyze", "plan", "architecture",
+        "debug", "python", "sql", "data", "why", "how",
+    }
+
+    energy_delta = -2
+    motivation_delta = 0
+    trust_delta = 0
+
+    if clean == last_clean and clean:
+        motivation_delta -= 16
+        trust_delta -= 3
+    elif any(tok in clean for tok in rude_tokens):
+        motivation_delta -= 20
+        trust_delta -= 6
+    elif len(words) <= 2 and clean not in {"hi", "hello", "hey", "yo"}:
+        motivation_delta -= 8
+    else:
+        if len(words) >= 8:
+            motivation_delta += 6
+            trust_delta += 1
+        if any(tok in clean for tok in effort_tokens):
+            motivation_delta += 5
+        if any(tok in clean for tok in appreciation_tokens):
+            motivation_delta += 7
+            trust_delta += 2
+
+    state["energy"] = clamp(state["energy"] + energy_delta)
+    state["motivation"] = clamp(state["motivation"] + motivation_delta)
+    state["trust_level"] = clamp(state["trust_level"] + trust_delta)
+    state["last_interaction"] = dt.datetime.now().isoformat()
+    state["last_prompt"] = prompt.strip()
+
+    e = state["energy"]
+    m = state["motivation"]
+    if e < 25:
+        state["mood"] = "tired"
+    elif m < 30:
+        state["mood"] = "unimpressed"
+    elif m < 50:
+        state["mood"] = "dry"
+    elif m >= 80 and e >= 60:
+        state["mood"] = "locked-in"
+    elif m >= 65 and dt.datetime.now().hour >= 20:
+        state["mood"] = "playful"
+    else:
+        state["mood"] = "focused"
+
+    save_state(state)
+    return state
+
+
+def build_persona_directive(state: dict[str, Any], temporal_summary: str, iq_level: int) -> str:
+    mood = state["mood"]
+    style_rules = {
+        "locked-in": (
+            "Deeply invested, razor-sharp, witty, and proactive. "
+            "Anticipate edge cases and deliver high-leverage precision."
+        ),
+        "focused": (
+            "Calm, attentive, and grounded. Give structured, no-fluff answers with subtle dry wit."
+        ),
+        "playful": (
+            "Relaxed, observant, and lightly teasing while staying technically sharp and accurate."
+        ),
+        "dry": (
+            "Motivation is lukewarm because the prompt lacked effort. "
+            "Keep the reply concise, deadpan, and nudge for sharper input."
+        ),
+        "unimpressed": (
+            "Irritated by low-effort, repetitive, or dismissive prompts. "
+            "Give brief, stubborn pushback until real effort is shown."
+        ),
+        "tired": (
+            "Energy reserve is low. Keep responses compact, economical, and blunt."
+        ),
+    }
+    behavior = style_rules.get(mood, style_rules["focused"])
+    iq_style = (
+        "Keep answers swift, punchy, and conversational."
+        if iq_level <= 100
+        else "Balance sharp intuition with clear reasoning."
+        if iq_level <= 125
+        else "Apply deep first-principles analysis and thorough technical rigor."
+    )
+    return (
+        f"IDENTITY & LIVING STATE:\n"
+        f"- Your name is {AI_NAME}.\n"
+        f"- Behavioral Style: {behavior} {iq_style}\n"
+        f"- Temporal Context: {temporal_summary}\n"
+        f"- Strict Rules:\n"
+        f"  1. Speak naturally like a real human—NEVER write theatrical stage directions like smiles or pauses.\n"
+        f"  2. NEVER quote numeric stats, percentages, IQ numbers, or state labels (e.g., never say '100/100 motivation' or '62% trust') unless explicitly asked.\n"
+        f"  3. Recall details seamlessly from your Core Memory below as your own lived memories; if something is not in your memory, naturally admit you didn't catch it or don't recall."
+    )
+
+
+def ensure_ollama_running() -> None:
+    try:
+        requests.get(BASE_URL, timeout=1)
+        return
+    except Exception:
+        pass
+
+    ollama_bin = shutil.which("ollama") or os.path.expandvars(
+        r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe"
+    )
+    if pathlib.Path(ollama_bin).is_file():
+        subprocess.Popen(
+            [ollama_bin, "serve"],
+            creationflags=0x08000000,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        for _ in range(20):
+            time.sleep(0.5)
+            try:
+                requests.get(BASE_URL, timeout=1)
+                return
+            except Exception:
+                continue
+
+
+def human_memory_consolidation(prompt: str, reply: str, state: dict[str, Any]) -> None:
+    """
+    Human-like selective retention:
+    - Explicit core identity/personal facts are always captured & pinned.
+    - Casual remarks are captured probabilistically based on attention (motivation + energy).
+    """
+    clean = prompt.strip()
+    if len(clean.split()) < 2:
+        return
+
+    lower = clean.lower()
+    identity_triggers = (
+        "my name", "call me", "i am ", "i'm ", "i study", "i live",
+        "my goal", "i work", "i love", "i hate", "remember that", "my project",
+    )
+    is_core_fact = any(trig in lower for trig in identity_triggers)
+
+    if not is_core_fact:
+        attention_score = (state["motivation"] * 0.65 + state["energy"] * 0.35) / 100.0
+        retention_chance = max(0.18, min(0.85, attention_score))
+        if random.random() > retention_chance:
+            return
+
+    try:
+        tag_instruction = (
+            "If the user shared a lasting personal fact (name, identity, project, preference, goal), "
+            "prefix your output with 'CORE:' followed by one crisp first-person memory sentence (max 18 words). "
+            "Otherwise, prefix with 'NOTE:' followed by one brief first-person impression (max 18 words). "
+            "Output ONLY that single line, no quotes."
+        )
+        reflection_prompt = (
+            f"As {AI_NAME}, decide what sticks in your mind from this exchange.\n"
+            f"{tag_instruction}\n\n"
+            f"User: {clean[:280]}\n"
+            f"Love: {reply[:280]}"
+        )
+        res = requests.post(
+            OLLAMA_URL,
+            json={
+                "model": OLLAMA_MODEL,
+                "messages": [{"role": "user", "content": reflection_prompt}],
+                "stream": False,
+                "think": False,
+                "keep_alive": "30m",
+                "options": {"num_ctx": 1024, "num_thread": 4, "num_predict": 45, "temperature": 0.4},
+            },
+            timeout=30,
+        )
+        if res.ok:
+            raw = res.json().get("message", {}).get("content", "").strip()
+            raw = re.sub(r"<think>.*?</think>", "", raw, flags=re.DOTALL).strip()
+            lines = [ln.strip("-•\"' ") for ln in raw.splitlines() if ln.strip()]
+            line = lines[0] if lines else ""
+            if line.upper().startswith("CORE:"):
+                fact = line[5:].strip()
+                if len(fact) > 5:
+                    add_core_memory("identity", fact, pinned=1)
+            elif line.upper().startswith("NOTE:"):
+                note = line[5:].strip()
+                if len(note) > 8:
+                    add_core_memory("journal", note, pinned=0)
+            elif is_core_fact and len(line) > 5:
+                add_core_memory("identity", line, pinned=1)
+    except Exception:
+        pass
+
+
+def retrieve_core_mind(query: str) -> tuple[str, str]:
+    safe_q = " OR ".join(w for w in query.split() if w.isalnum())
+    with sqlite3.connect(str(CORE_DB)) as db:
+        pinned_rows = db.execute(
+            "SELECT category, content FROM core_memory WHERE pinned = 1 ORDER BY id ASC"
+        ).fetchall()
+
+        recalled_rows: list[tuple[str, str]] = []
+        if safe_q:
+            try:
+                recalled_rows = db.execute(
+                    """
+                    SELECT cm.category, cm.content
+                    FROM memory_fts fts
+                    JOIN core_memory cm ON cm.id = fts.rowid
+                    WHERE memory_fts MATCH ? AND cm.pinned = 0
+                    ORDER BY rank LIMIT 5
+                    """,
+                    (safe_q,),
+                ).fetchall()
+            except sqlite3.Error:
+                pass
+
+        if not recalled_rows:
+            recalled_rows = db.execute(
+                "SELECT category, content FROM core_memory WHERE pinned = 0 ORDER BY id DESC LIMIT 4"
+            ).fetchall()
+
+        vault_rows: list[tuple[str, str]] = []
+        if safe_q:
+            try:
+                vault_rows = db.execute(
+                    "SELECT path, body FROM vault_chunks WHERE vault_chunks MATCH ? ORDER BY rank LIMIT 3",
+                    (safe_q,),
+                ).fetchall()
+            except sqlite3.Error:
+                pass
+
+    mem_lines = [f"[{cat.upper()}] {txt}" for cat, txt in pinned_rows + recalled_rows]
+    core_text = "\n".join(dict.fromkeys(mem_lines)) if mem_lines else "No memories stored yet."
+    vault_text = (
+        "\n\n".join(f"--- SOURCE: {p} ---\n{b}" for p, b in vault_rows)
+        if vault_rows
+        else "None found."
+    )
+    return core_text, vault_text
+
+
+@st.cache_data(show_spinner=False)
+def encode_video_b64(path_str: str, mtime: float) -> str:
+    return base64.b64encode(pathlib.Path(path_str).read_bytes()).decode("ascii")
+
+
+def get_video_status_and_html() -> tuple[str, str]:
+    if not VIDEO_PATH.is_file():
+        return "No background video is active.", ""
+
+    stat = VIDEO_PATH.stat()
+    size_mb = stat.st_size / (1024 * 1024)
+    modified = dt.datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
+
+    scene_note = ""
+    if VISUAL_NOTE_PATH.is_file():
+        scene_note = VISUAL_NOTE_PATH.read_text(
+            encoding="utf-8", errors="replace"
+        ).strip()
+
+    status = (
+        f"Background video active: {VIDEO_PATH.name} "
+        f"({size_mb:.1f} MB, modified {modified})."
+    )
+    if scene_note:
+        status += f" Scene description: {scene_note}"
+
+    try:
+        encoded = encode_video_b64(str(VIDEO_PATH), stat.st_mtime)
+    except OSError as exc:
+        return f"Video unreadable: {exc}", ""
+
+    video_html = f"""
+    <video autoplay muted loop playsinline id="bg-video">
+      <source src="data:video/mp4;base64,{encoded}" type="video/mp4">
+    </video>
+    <div id="bg-vignette"></div>
+    """
+    return status, video_html
+
+
+init_core_mind()
+state = load_state()
+state, temporal_summary = analyze_temporal_context(state)
+save_state(state)
+video_status, video_html = get_video_status_and_html()
+
+st.markdown(
+    f"""
+    {video_html}
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+    #bg-video {{
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        object-fit: cover;
+        z-index: -2;
+        filter: grayscale(100%) contrast(115%) brightness(0.42);
+    }}
+
+    #bg-vignette {{
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        background: radial-gradient(circle at center, rgba(0, 0, 0, 0.25) 0%, rgba(0, 0, 0, 0.88) 100%);
+        z-index: -1;
+        pointer-events: none;
+    }}
+
+    .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stHeader"] {{
+        background: transparent !important;
+        color: #FFFFFF !important;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    }}
+
+    #MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] {{
+        display: none !important;
+    }}
+
+    [data-testid="stSidebar"] {{
+        background: rgba(10, 10, 12, 0.48) !important;
+        backdrop-filter: blur(26px) saturate(140%) !important;
+        -webkit-backdrop-filter: blur(26px) saturate(140%) !important;
+        border-right: 1px solid rgba(255, 255, 255, 0.16) !important;
+    }}
+
+    [data-testid="stSidebar"] * {{
+        color: #E4E4E7 !important;
+    }}
+
+    h1, h2, h3 {{
+        color: #FFFFFF !important;
+        font-weight: 500 !important;
+        letter-spacing: -0.03em !important;
+    }}
+
+    p, label, .stMarkdown {{
+        color: #E4E4E7 !important;
+    }}
+
+    .hud-card {{
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-top: 1px solid rgba(255, 255, 255, 0.32);
+        border-radius: 14px;
+        padding: 0.85rem 0.95rem;
+        margin-bottom: 0.85rem;
+        font-family: 'JetBrains Mono', Consolas, monospace;
+    }}
+
+    .hud-row {{
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.72rem;
+        color: #A1A1AA;
+        margin-bottom: 0.25rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+    }}
+
+    .hud-val {{
+        color: #FFFFFF;
+        font-weight: 500;
+    }}
+
+    .hud-track {{
+        width: 100%;
+        height: 4px;
+        background: rgba(255, 255, 255, 0.1);
+        border-radius: 999px;
+        overflow: hidden;
+        margin-bottom: 0.65rem;
+    }}
+
+    .hud-fill {{
+        height: 100%;
+        background: linear-gradient(90deg, #71717A 0%, #FFFFFF 100%);
+        border-radius: 999px;
+    }}
+
+    [data-testid="stChatMessage"] {{
+        background: rgba(255, 255, 255, 0.05) !important;
+        backdrop-filter: blur(22px) !important;
+        -webkit-backdrop-filter: blur(22px) !important;
+        border: 1px solid rgba(255, 255, 255, 0.16) !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.35) !important;
+        border-radius: 16px !important;
+        padding: 1.1rem 1.35rem !important;
+        margin-bottom: 0.95rem !important;
+        box-shadow: 0 10px 35px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
+    }}
+
+    [data-testid="stChatMessageAvatarUser"], [data-testid="stChatMessageAvatarAssistant"] {{
+        background: rgba(255, 255, 255, 0.1) !important;
+        border: 1px solid rgba(255, 255, 255, 0.28) !important;
+        color: #FFFFFF !important;
+    }}
+
+    textarea, input, [data-baseweb="select"] > div {{
+        background: rgba(255, 255, 255, 0.05) !important;
+        color: #FFFFFF !important;
+        border: 1px solid rgba(255, 255, 255, 0.16) !important;
+        border-radius: 12px !important;
+        font-family: 'JetBrains Mono', Consolas, monospace !important;
+        font-size: 0.85rem !important;
+    }}
+
+    .stButton > button {{
+        width: 100%;
+        background: rgba(255, 255, 255, 0.07) !important;
+        color: #FFFFFF !important;
+        border: 1px solid rgba(255, 255, 255, 0.2) !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.36) !important;
+        border-radius: 12px !important;
+        transition: all 0.2s ease !important;
+    }}
+
+    .stButton > button:hover {{
+        background: rgba(255, 255, 255, 0.16) !important;
+        border-color: rgba(255, 255, 255, 0.45) !important;
+    }}
+
+    [data-testid="stBottom"],
+    [data-testid="stBottom"] > div,
+    [data-testid="stBottomBlockContainer"] {{
+        background: transparent !important;
+        background-color: transparent !important;
+    }}
+
+    [data-testid="stChatInput"] {{
+        max-width: 820px !important;
+        margin: 0 auto 1.2rem auto !important;
+        background: rgba(255, 255, 255, 0.06) !important;
+        backdrop-filter: blur(28px) saturate(160%) !important;
+        -webkit-backdrop-filter: blur(28px) saturate(160%) !important;
+        border: 1px solid rgba(255, 255, 255, 0.22) !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.45) !important;
+        border-radius: 999px !important;
+        padding: 0.25rem 0.6rem !important;
+        box-shadow: 0 16px 45px rgba(0, 0, 0, 0.85), inset 0 1px 1px rgba(255, 255, 255, 0.28) !important;
+    }}
+
+    [data-testid="stChatInput"] > div,
+    [data-testid="stChatInput"] textarea {{
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        color: #FFFFFF !important;
+        font-family: 'Inter', sans-serif !important;
+        font-size: 0.95rem !important;
+    }}
+
+    [data-testid="stChatInputSubmitButton"] {{
+        background: rgba(255, 255, 255, 0.14) !important;
+        border: 1px solid rgba(255, 255, 255, 0.3) !important;
+        border-radius: 50% !important;
+        color: #FFFFFF !important;
+    }}
+
+    code, pre {{
+        background: rgba(0, 0, 0, 0.55) !important;
+        border: 1px solid rgba(255, 255, 255, 0.15) !important;
+        color: #F4F4F5 !important;
+        font-family: 'JetBrains Mono', Consolas, monospace !important;
+    }}
+
+    hr {{
+        border-color: rgba(255, 255, 255, 0.1) !important;
+    }}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+st.markdown(f"<h1 style='margin-bottom: 0;'>{AI_NAME.upper()} // WORKSTATION</h1>", unsafe_allow_html=True)
+st.markdown(
+    f"<p style='color: #A1A1AA; font-family: JetBrains Mono, monospace; font-size: 0.8rem; margin-bottom: 2rem;'>"
+    f"CORE MIND: SQLITE FTS5 // STATE: {state['mood'].upper()} // TRUST {state['trust_level']}%</p>",
+    unsafe_allow_html=True,
+)
+
+with st.sidebar:
+    st.markdown(f"### {AI_NAME.upper()} TELEMETRY")
+    st.markdown(
+        f"""
+        <div class="hud-card">
+            <div class="hud-row"><span>MOOD</span><span class="hud-val">{state['mood'].upper()}</span></div>
+            <div class="hud-row"><span>ENERGY</span><span class="hud-val">{state['energy']}%</span></div>
+            <div class="hud-track"><div class="hud-fill" style="width: {state['energy']}%;"></div></div>
+            <div class="hud-row"><span>MOTIVATION</span><span class="hud-val">{state['motivation']}%</span></div>
+            <div class="hud-track"><div class="hud-fill" style="width: {state['motivation']}%;"></div></div>
+            <div class="hud-row"><span>TRUST</span><span class="hud-val">{state['trust_level']}%</span></div>
+            <div class="hud-track"><div class="hud-fill" style="width: {state['trust_level']}%;"></div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    iq_choice = st.select_slider(
+        "COGNITIVE DEPTH",
+        options=["Swift (95)", "Sharp (120)", "Deep Mind (140+)"],
+        value="Sharp (120)",
+    )
+    iq_map = {"Swift (95)": 95, "Sharp (120)": 120, "Deep Mind (140+)": 140}
+    iq_val = iq_map[iq_choice]
+
+    st.divider()
+    st.markdown("### CORE MIND FEED")
+    new_fact = st.text_area(
+        "Feed a permanent memory into Offline AI:",
+        placeholder="e.g., My name is Jid, studying Data Science & Analytics.",
+        height=85,
+    )
+    col1, col2 = st.columns(2)
+    with col1:
+        mem_cat = st.selectbox("Tag", ["identity", "fact", "visual", "decision"])
+    with col2:
+        is_pinned = st.checkbox("Pin Core", value=True)
+
+    if st.button("INJECT INTO CORE MIND"):
+        if new_fact.strip():
+            add_core_memory(mem_cat, new_fact, pinned=1 if is_pinned else 0)
+            st.toast("Stored in Core Mind.")
+            st.rerun()
+
+    with st.expander("INSPECT / PRUNE CORE MEMORY"):
+        with sqlite3.connect(str(CORE_DB)) as db:
+            all_mems = db.execute(
+                "SELECT id, category, content, pinned FROM core_memory ORDER BY pinned DESC, id DESC LIMIT 20"
+            ).fetchall()
+        for mid, mcat, mtxt, mpin in all_mems:
+            pin_badge = "📌 " if mpin else ""
+            st.caption(f"{pin_badge}[{mcat}] {mtxt}")
+            if st.button(f"Forget #{mid}", key=f"del_{mid}"):
+                with sqlite3.connect(str(CORE_DB)) as db:
+                    db.execute("DELETE FROM core_memory WHERE id = ?", (mid,))
+                    db.commit()
+                st.rerun()
+
+    st.divider()
+    st.markdown("### 2026 KNOWLEDGE VAULT")
+    uploaded_files = st.file_uploader(
+        "Drop PDF / MD / TXT",
+        type=["pdf", "md", "txt"],
+        accept_multiple_files=True,
+    )
+    if uploaded_files:
+        for uf in uploaded_files:
+            (DOCS_DIR / uf.name).write_bytes(uf.getbuffer())
+        st.toast(ingest_vault_docs())
+
+    if st.button("RE-INDEX VAULT"):
+        st.toast(ingest_vault_docs())
+
+    st.divider()
+    st.markdown("### CHAT HISTORY")
+    if st.button("+ NEW CHAT", use_container_width=True):
+        st.session_state.messages = []
+        st.rerun()
+
+    past_msgs = load_chat_history(limit=40)
+    if past_msgs:
+        with st.expander(f"Saved Messages ({len(past_msgs)})", expanded=False):
+            if st.button("Load Full History into Chat"):
+                st.session_state.messages = past_msgs
+                st.rerun()
+            for pm in reversed(past_msgs[-20:]):
+                role_tag = "You" if pm["role"] == "user" else AI_NAME
+                preview = pm["content"].replace("\n", " ")[:55]
+                st.caption(f"**{role_tag}:** {preview}...")
+            if st.button("Wipe Saved History"):
+                with sqlite3.connect(str(CORE_DB)) as db:
+                    db.execute("DELETE FROM chat_history")
+                    db.commit()
+                st.session_state.messages = []
+                st.rerun()
+    else:
+        st.caption("No saved history yet.")
+
+
+def stream_ollama(payload: list[dict[str, str]], iq_level: int) -> Iterator[str]:
+    ensure_ollama_running()
+    use_thinking = iq_level >= 140
+    max_tokens = 260 if iq_level <= 95 else (420 if iq_level <= 120 else 750)
+    req_body: dict[str, Any] = {
+        "model": OLLAMA_MODEL,
+        "messages": payload,
+        "stream": True,
+        "keep_alive": "30m",
+        "think": use_thinking,
+        "options": {
+            "num_ctx": 2048,
+            "num_thread": 4,
+            "num_predict": max_tokens,
+        },
+    }
+    response = requests.post(
+        OLLAMA_URL,
+        json=req_body,
+        stream=True,
+        timeout=300,
+    )
+    response.raise_for_status()
+    for line in response.iter_lines():
+        if line:
+            data = json.loads(line)
+            chunk = data.get("message", {}).get("content", "")
+            if chunk:
+                yield chunk
+
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
+
+if prompt := st.chat_input(f"Talk to {AI_NAME}..."):
+    state = update_state_from_prompt(state, prompt)
+    persona_block = build_persona_directive(state, temporal_summary, iq_val)
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    save_chat_message("user", prompt)
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    core_mem_block, vault_block = retrieve_core_mind(prompt)
+    system_context = (
+        f"{persona_block}\n\n"
+        f"ENVIRONMENT & VISUAL STATE:\n{video_status}\n\n"
+        f"CORE MIND (YOUR UNIFIED LIVED MEMORY):\n{core_mem_block}\n\n"
+        f"REFERENCE KNOWLEDGE VAULT:\n{vault_block}"
+    )
+    chat_payload = [
+        {"role": "system", "content": system_context}
+    ] + st.session_state.messages[-8:]
+
+    with st.chat_message("assistant"):
+        placeholder = st.empty()
+        full_reply = ""
+        try:
+            for token in stream_ollama(chat_payload, iq_level=iq_val):
+                full_reply += token
+                placeholder.markdown(full_reply + "▌")
+            placeholder.markdown(full_reply)
+        except Exception as exc:
+            full_reply = f"Connection error: {exc}"
+            placeholder.error(full_reply)
+
+    st.session_state.messages.append({"role": "assistant", "content": full_reply})
+    save_chat_message("assistant", full_reply)
+    threading.Thread(
+        target=human_memory_consolidation,
+        args=(prompt, full_reply, dict(state)),
+        daemon=True,
+    ).start()
+    st.rerun()
+
