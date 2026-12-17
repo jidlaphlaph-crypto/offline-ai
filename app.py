@@ -1058,9 +1058,9 @@ def speak_text_offline(text: str) -> None:
     safe_speech = clean.replace("'", "''")
     ps_say = (
         "Add-Type -AssemblyName System.Speech; "
-        "\$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-        "\$s.Rate = 1; "
-        f"\$s.Speak('{safe_speech}')"
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "$s.Rate = 1; "
+        f"$s.Speak('{safe_speech}')"
     )
     subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_say])
 
@@ -1082,8 +1082,7 @@ def gather_live_laptop_context(user_prompt: str) -> str:
         return ""
     blocks = []
     for label, cmd in sensors:
-        blocks.append(f"[{label}]
-{execute_powershell(cmd)}")
+        blocks.append(f"[{label}]\n{execute_powershell(cmd)}")
     return "\n\nLIVE LAPTOP TELEMETRY (REAL-TIME POWERSHELL SENSOR DATA):\n" + "\n".join(blocks)
 
 def stream_ollama(payload: list[dict[str, str]], iq_level: int) -> Iterator[str]:
