@@ -801,8 +801,8 @@ st.markdown(
     /* Floating Bottom-Right Hover-Expand Action Dock */
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) {{
         position: fixed !important;
-        bottom: 105px !important;
-        right: 26px !important;
+        bottom: 155px !important;
+        right: 18px !important;
         z-index: 9999 !important;
         width: auto !important;
         display: flex !important;
