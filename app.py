@@ -861,45 +861,53 @@ st.markdown(
         visibility: visible !important;
     }}
 
-    /* Floating Bottom-Right Hover-Expand Action Dock */
+    /* Edge-Docked Curved Hover-Expand Tabs */
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) {{
         position: fixed !important;
-        bottom: 155px !important;
-        right: 18px !important;
+        bottom: 165px !important;
+        right: 0px !important;
         z-index: 9999 !important;
         width: auto !important;
         display: flex !important;
         flex-direction: column !important;
         align-items: flex-end !important;
-        gap: 8px !important;
+        gap: 6px !important;
+        padding: 0 !important;
+        margin: 0 !important;
         background: transparent !important;
     }}
 
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button {{
-        width: 44px !important;
-        min-width: 44px !important;
-        max-width: 44px !important;
-        height: 44px !important;
-        padding: 0 0 0 14px !important;
-        border-radius: 999px !important;
+        width: 30px !important;
+        min-width: 30px !important;
+        max-width: 30px !important;
+        height: 40px !important;
+        padding: 0 0 0 9px !important;
+        border-radius: 16px 0 0 16px !important;
+        border-right: none !important;
         overflow: hidden !important;
         white-space: nowrap !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: flex-start !important;
-        background: rgba(15, 15, 18, 0.78) !important;
+        background: rgba(15, 17, 22, 0.72) !important;
         backdrop-filter: blur(22px) saturate(180%) !important;
-        border: 1px solid rgba(255, 255, 255, 0.28) !important;
-        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.75) !important;
-        transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.25) !important;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+        border-left: 2px solid rgba(56, 189, 248, 0.55) !important;
+        box-shadow: -6px 6px 22px rgba(0, 0, 0, 0.75) !important;
+        opacity: 0.78 !important;
+        transition: all 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
     }}
 
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button:hover {{
-        width: 175px !important;
-        max-width: 175px !important;
-        padding-right: 16px !important;
-        background: rgba(255, 255, 255, 0.18) !important;
-        border-color: rgba(255, 255, 255, 0.65) !important;
+        width: 172px !important;
+        max-width: 172px !important;
+        padding: 0 16px 0 14px !important;
+        opacity: 1 !important;
+        background: rgba(22, 26, 34, 0.92) !important;
+        border-left: 2px solid #38BDF8 !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.45) !important;
     }}
 
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button p {{
@@ -909,19 +917,20 @@ st.markdown(
         letter-spacing: 0.04em !important;
         margin: 0 !important;
         line-height: 1 !important;
-        transition: font-size 0.2s ease !important;
+        transition: font-size 0.18s ease !important;
     }}
 
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button p::first-letter {{
-        font-size: 1.05rem !important;
+        font-size: 0.95rem !important;
+        color: #E0F2FE !important;
     }}
 
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button:hover p {{
-        font-size: 0.82rem !important;
+        font-size: 0.80rem !important;
     }}
 
     div[data-testid="stVerticalBlock"]:has(> div.element-container .dock-marker) .stButton > button:hover p::first-letter {{
-        font-size: 0.95rem !important;
+        font-size: 0.92rem !important;
     }}
 
     hr {{
