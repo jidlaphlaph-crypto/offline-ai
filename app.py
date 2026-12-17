@@ -1242,7 +1242,9 @@ if chat_submission:
         ps_cmd = ps_match.group(1).strip()
         tier = classify_ps_command(ps_cmd)
         if tier == "blocked":
-            st.error(f"Blocked unsafe command: `{ps_cmd}`")
+            warn_msg = f"🛡️ **Safety Guardrail:** I blocked `{ps_cmd}` because it is destructive or targets a protected system/workstation process."
+            st.session_state.messages[-1]["content"] = warn_msg
+            save_chat_message("assistant", warn_msg)
         elif tier == "safe":
             ps_out = execute_powershell(ps_cmd)
             followup_payload = chat_payload + [
