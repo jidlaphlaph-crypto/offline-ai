@@ -1012,8 +1012,8 @@ with st.sidebar:
 
 def stream_ollama(payload: list[dict[str, str]], iq_level: int) -> Iterator[str]:
     ensure_ollama_running()
-    use_thinking = iq_level >= 140
-    max_tokens = 260 if iq_level <= 95 else (420 if iq_level <= 120 else 750)
+    use_thinking = iq_level >= 120
+    max_tokens = 600 if iq_level <= 95 else (2048 if iq_level <= 120 else 4096)
     req_body: dict[str, Any] = {
         "model": OLLAMA_MODEL,
         "messages": payload,
@@ -1021,8 +1021,10 @@ def stream_ollama(payload: list[dict[str, str]], iq_level: int) -> Iterator[str]
         "keep_alive": "30m",
         "think": use_thinking,
         "options": {
-            "num_ctx": 2048,
-            "num_thread": 4,
+            "num_ctx": 8192,
+            "num_thread": 6,
+            "temperature": 0.25 if iq_level >= 120 else 0.6,
+            "top_p": 0.9,
             "num_predict": max_tokens,
         },
     }
@@ -1101,7 +1103,7 @@ if chat_submission:
         f"{persona_block}\n\n"
         f"ENVIRONMENT & VISUAL STATE:\n{video_status}\n\n"
         f"CORE MIND (YOUR UNIFIED LIVED MEMORY):\n{core_mem_block}\n\n"
-        f"REFERENCE KNOWLEDGE VAULT:\n{vault_block}"
+        f"REFERENCE KNOWLEDGE VAULT:\n{vault_block}\n\nINTELLIGENCE & ENGINEERING DIRECTIVE:\n- Reason step-by-step through edge cases, concurrency, and failure modes before writing code.\n- Never leave placeholders, TODOs, or truncated functions.\n- For databases/APIs, always enforce thread safety, atomic transactions, and proper indexing."
     )
     chat_payload = [
         {"role": "system", "content": system_context}
@@ -1131,5 +1133,6 @@ if chat_submission:
             daemon=True,
         ).start()
     st.rerun()
+
 
 
