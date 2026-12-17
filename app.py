@@ -954,7 +954,9 @@ if st.session_state.active_panel == "studio":
             key=f"wp_up_{curr_mode}",
             label_visibility="collapsed",
         )
-        if wp_upload is not None:
+        wp_sig = f"{wp_upload.name}_{wp_upload.size}" if wp_upload is not None else None
+        if wp_upload is not None and st.session_state.get("last_wp_sig") != wp_sig:
+            st.session_state["last_wp_sig"] = wp_sig
             ext = pathlib.Path(wp_upload.name).suffix.lower()
             ai_dir = pathlib.Path(r"C:\ai")
             for old_f in ai_dir.glob(f"bg_custom_{curr_mode}.*"):
