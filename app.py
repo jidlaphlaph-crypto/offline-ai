@@ -1071,6 +1071,15 @@ def gather_live_laptop_context(user_prompt: str) -> str:
         sensors.append(("TOP_PROCESSES_BY_RAM", "Get-Process | Sort-Object WS -Descending | Select-Object -First 7 Name, @{Name='RAM_MB';Expression={[math]::Round($_.WS/1MB,1)}}, CPU | Format-Table -AutoSize | Out-String"))
     if any(k in q for k in ["disk", "storage", "space", "drive", "c drive"]):
         sensors.append(("DISK_SPACE", "Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{Name='Used_GB';Expression={[math]::Round($_.Used/1GB,1)}}, @{Name='Free_GB';Expression={[math]::Round($_.Free/1GB,1)}} | Format-Table -AutoSize | Out-String"))
+    if any(k in q for k in ["temp", "temperature", "heat", "hot", "overheat", "thermal", "fan"]):
+        temp_cmd = (
+            "$t = Get-CimInstance -Namespace root/WMI -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction SilentlyContinue; "
+            "if ($t) { $t | Select-Object InstanceName, @{Name='Temp_C';Expression={[math]::Round(($_.CurrentTemperature - 2732)/10, 1)}} | Format-Table -AutoSize | Out-String } "
+            "else { $c = Get-Counter '\Thermal Zone Information(*)\Temperature' -ErrorAction SilentlyContinue; "
+            "if ($c) { $c.CounterSamples | Select-Object InstanceName, @{Name='Temp_C';Expression={[math]::Round($_.CookedValue - 273.15, 1)}} | Format-Table -AutoSize | Out-String } "
+            "else { 'ACPI thermal sensor blocked by Windows/BIOS unless launched as Administrator (or hardware vendor locks sensor).' } }"
+        )
+        sensors.append(("THERMAL_SENSORS", temp_cmd))
     if any(k in q for k in ["battery", "charge", "power"]):
         sensors.append(("BATTERY", "Get-CimInstance Win32_Battery | Select-Object EstimatedChargeRemaining, BatteryStatus | Format-Table -AutoSize | Out-String"))
     if any(k in q for k in ["ip", "wifi", "wi-fi", "network", "internet"]):
